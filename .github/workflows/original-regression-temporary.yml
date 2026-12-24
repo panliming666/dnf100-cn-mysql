@@ -118,6 +118,8 @@ jobs:
         run: dotnet build tests/NativeCinematic3817LivingMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
       - name: Native character creation pure regression
         run: dotnet run --project tests/NativeCharacterCreationRegression -c Release
+      - name: Native character name oracle
+        run: dotnet run --project tests/NativeCharacterNameOracle -c Release
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |
