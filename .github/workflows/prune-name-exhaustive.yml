@@ -1,0 +1,24 @@
+name: 清理已合入C# 姓名全域对照分支
+on:
+  push:
+    branches: [ci/original-regression-20261224]
+    paths: [.github/workflows/prune-name-exhaustive.yml]
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/workflows
+      - run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "8590f6c4843d0aa29c8b7825ce6b5d808036fe80"
+          git fetch --depth=2 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = "8590f6c4843d0aa29c8b7825ce6b5d808036fe80"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent df921d935b0220a8222d41f97eba86240fa3809a'
+          test "$(git ls-remote origin refs/heads/feature/native-name-exhaustive-oracle | cut -f1)" = "df921d935b0220a8222d41f97eba86240fa3809a"
+          git push --atomic --force-with-lease=refs/heads/feature/native-name-exhaustive-oracle:df921d935b0220a8222d41f97eba86240fa3809a origin :refs/heads/feature/native-name-exhaustive-oracle
+          test -z "$(git ls-remote origin refs/heads/feature/native-name-exhaustive-oracle)"
