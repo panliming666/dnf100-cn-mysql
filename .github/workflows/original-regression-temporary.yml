@@ -89,6 +89,8 @@ jobs:
         run: dotnet run --project tests/GmMainlinePreviewRegression -c Release
       - name: Native amplification durability qualification
         run: dotnet run --project tests/NativeAmplificationDurabilityRegression -c Release
+      - name: Build native daily collection period integration
+        run: dotnet build tests/NativeDailyCollectionPeriodMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |

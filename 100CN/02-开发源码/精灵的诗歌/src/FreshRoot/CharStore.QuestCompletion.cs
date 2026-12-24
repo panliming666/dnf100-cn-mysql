@@ -238,7 +238,20 @@ public sealed partial class CharStore
             if (id == 12384) progress.Remove("12373");
         }
         if (id == SirocoStory.Quest) (root["story_map_ready"] as JsonObject)?.Remove(id.ToString());
-        if (EpicQuests.IsDaily(id)) root["quest_daily_day"] = FatigueDay(DateTimeOffset.UtcNow);
+        if (EpicQuests.IsDaily(id))
+        {
+            string day=FatigueDay(DateTimeOffset.UtcNow);
+            // The seven native collection dailies share one prepared period.
+            // A legitimate hand-in during a clock rollback still belongs to
+            // that period; do not reopen all of its already claimed quests.
+            bool nativeCollection=id is 2683 or 2901 or 2902 or 4099 or 4100 or 8714 or 10019;
+            bool retained=nativeCollection && root["quest_daily_day"] is JsonValue saved &&
+                saved.TryGetValue<string>(out var previous) &&
+                DateOnly.TryParseExact(previous,"yyyyMMdd",System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None,out _) &&
+                string.CompareOrdinal(previous,day)>0;
+            if(!retained)root["quest_daily_day"]=day;
+        }
         if (id == BoardAirshipQuest) root.Remove("quest_airship_used");
         if (SoulTournament.Drill(id)) (root["solo_duel_drills"] as JsonObject)?.Remove(id.ToString());
         if (id==4745) root.Remove("duel_4745");
