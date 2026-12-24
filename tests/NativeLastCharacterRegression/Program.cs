@@ -27,8 +27,8 @@ using(var preflight=new MySqlConnection(connection))
     using var version=new MySqlCommand("SELECT VERSION()",preflight);
     if(!Regex.IsMatch(Convert.ToString(version.ExecuteScalar())??"", @"^8\.4\.13(?:$|[-+ ])"))
         throw new InvalidOperationException("This integration requires MySQL 8.4.13.");
-    using var empty=new MySqlCommand("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()",preflight);
-    if(Convert.ToInt64(empty.ExecuteScalar())!=0)
+    using var emptySchema=new MySqlCommand("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()",preflight);
+    if(Convert.ToInt64(emptySchema.ExecuteScalar())!=0)
         throw new InvalidOperationException("Audit schema must be freshly created and empty.");
 }
 string output=Path.GetFullPath(Path.Combine("artifacts","native-last-character-mysql",db.Database));
