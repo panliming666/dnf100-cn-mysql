@@ -32,7 +32,14 @@
             <form id="adjust-form" class="grid"><label>调整项目<select name="kind"><option value="gold">设置金币</option><option value="cera">设置点券</option><option value="level">设置等级</option><option value="fatigue">恢复全部疲劳</option></select></label><label>目标数值<input name="amount" type="number" min="0" max="2147483647" step="1" required value="0"></label><button class="primary">核对并保存</button></form>
           </section>
           <section class="card"><h2>物品邮件</h2><p>物品使用本版编号，发送到所选角色邮箱。可先查询原生物品选项，再确认发放。</p>
-            <form id="mail-form" class="grid"><label>物品编号<input name="itemId" type="number" min="1" step="1" required></label><label>数量<input name="count" type="number" min="1" max="2147483647" step="1" value="1" required></label><label>邮件标题<input name="text" maxlength="80" value="测试服 GM 发放"></label><button class="primary">核对并发信</button></form><div class="actions"><button id="inbox">查看邮箱</button><button id="item-options">查询物品选项</button></div>
+            <form id="mail-form" class="grid"><label>物品编号<input name="itemId" type="number" min="1" step="1" required></label><label>数量<input name="count" type="number" min="1" max="2147483647" step="1" value="1" required></label><label>邮件标题<input name="text" maxlength="80" value="测试服 GM 发放"></label><button class="primary">核对并发信</button></form><div class="actions"><button id="inbox" type="button">查看最近邮件</button><button id="item-options">查询物品选项</button></div>
+            <p id="inbox-status" role="status">请选择角色后手动读取邮箱。</p>
+            <div id="inbox-details" hidden>
+              <p id="inbox-count"></p>
+              <div class="grid"><label>筛选邮件标题、发件人或编号<input id="inbox-query" type="search" maxlength="120" autocomplete="off" placeholder="#邮件编号、标题或发件人"></label><label>邮件状态<select id="inbox-state"><option value="all">全部</option><option value="unread">未读未过期</option><option value="claimed">已领取标记</option><option value="unclaimed">未领取标记</option><option value="expired">已过期</option></select></label><button id="inbox-filter-reset" type="button">清除筛选</button></div>
+              <div class="table-wrap"><table><thead><tr><th>邮件编号</th><th>标题</th><th>发件人</th><th>状态标记</th><th>金币 / 点券</th><th>创建时间</th><th>过期时间</th><th>附件</th></tr></thead><tbody id="inbox-rows"></tbody></table></div>
+              <p id="inbox-empty" hidden>当前返回的邮件没有匹配记录。</p>
+            </div>
           </section>
           <section class="card" id="testing-shortcuts"><h2>测试快捷操作</h2><p>任务完成券会发到所选角色邮箱；副本和团本次数按当前角色的原生每日、每周计数一次恢复。</p>
             <div class="grid"><label>任务完成券<select id="ticket-kind"><option value="">正在读取 100 原生目录…</option></select></label><label>数量<input id="ticket-count" type="number" min="1" max="99" step="1" value="1"></label></div>
