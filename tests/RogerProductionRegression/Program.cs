@@ -112,6 +112,35 @@ vectors.AddRange(new (uint,uint,int,int,uint)[]{(5081,3021,1,1000,3168),(5082,30
     (5083,3023,1,1000,3172),(5084,3020,1,1000,3173),(5085,3019,1,1000,3174),
     (5101,3228,10,1500,3241),(5102,3241,10,2500,3240)});
 Check(vectors.Count==31,"31 exact recipe IDs");
+
+ // Rust compatibility is established by the actual C# catalog methods,
+ // not by assuming every embedded product20 material shares a stack rule.
+var levelShops=typeof(CharStore).Assembly.GetType("FreshRoot.LevelShops",true)!;
+var actualRecipe=levelShops.GetMethod("RogerProduct",methods)!;
+var ids=new SortedSet<long>();
+foreach(var vector in vectors)
+{
+    var rule=actualRecipe.Invoke(null,[vector.Recipe])
+        ?? throw new InvalidOperationException("Missing actual recipe "+vector.Recipe);
+    ids.Add(Convert.ToInt64(rule.GetType().GetProperty("Ingredient")!.GetValue(rule)));
+    ids.Add(Convert.ToInt64(rule.GetType().GetProperty("Result")!.GetValue(rule)));
+}
+Check(ids.Count==43 && ids.SequenceEqual(vectors.SelectMany(v=>new long[]{v.Source,v.Output}).Distinct().OrderBy(id=>id)),
+    "43 actual product20 input/output item IDs agree with independent fixture table");
+var capacity=typeof(CharStore).GetMethod("StackCapacity",BindingFlags.Static|BindingFlags.NonPublic|BindingFlags.Public)!;
+var separate=typeof(CharStore).GetMethod("SeparateCopies",methods)!;
+var exceptions=new List<string>();
+foreach(long id in ids)
+{
+    var range=CharStore.CategoryRange(id);
+    long max=Convert.ToInt64(capacity.Invoke(null,[Convert.ChangeType(id,capacity.GetParameters()[0].ParameterType)]));
+    bool independent=(bool)separate.Invoke(null,[id])!;
+    string observed=$"item={id} range={range.Start}..{range.End} capacity={max} separate={independent}";
+    Console.WriteLine("CATALOG "+observed);
+    if(range.Start!=121 || max!=int.MaxValue || independent)exceptions.Add(observed);
+}
+Check(exceptions.Count==0,"all 43 actual material category/capacity/copy rules; exceptions: "+string.Join("; ",exceptions));
+
 foreach(var v in vectors)
  foreach(ushort qty in new ushort[]{1,3})
  {

@@ -57,6 +57,8 @@ jobs:
         run: dotnet run --project tests/FullRepairPlanRegression/FullRepairPlanRegression.csproj -c Release
       - name: Native multi-target hunt progress
         run: dotnet run --project tests/NativeHuntProgressRegression/NativeHuntProgressRegression.csproj -c Release
+      - name: Operation Hope clock rollback protection
+        run: dotnet run --project tests/HopeClockRegression/HopeClockRegression.csproj -c Release
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |
