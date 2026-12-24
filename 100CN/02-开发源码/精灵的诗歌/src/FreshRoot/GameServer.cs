@@ -1089,12 +1089,17 @@ public sealed partial class GameServer
 			foreach (var e in equip)
 			{
 				if (e.ItemId == 0 || !RepairCatalog.IsRepairable((int)e.ItemId)) continue;
+				// Check shared position identity before full-durability targets are skipped.
+				if (equip.Count(other => other.EquipSlot == e.EquipSlot) != 1)
+				{ await DenyRepairAsync(stream,s,"穿戴装备位置有变化，请重新选择。"); return; }
 				targets.Add((3, (ushort)CharStore.ActorSlotForEquipSlot(e.EquipSlot), 65536 + e.EquipSlot, (int)e.ItemId, e.EquipSlot));
 			}
 			foreach (var it in inv)
 			{
 				if (it.Slot < 3 || it.Slot > 8 || it.ItemId <= 0) continue;
 				if (!RepairCatalog.IsRepairable((int)it.ItemId)) continue;
+				if (inv.Count(other => other.Slot == it.Slot) != 1 || it.Count != 1)
+				{ await DenyRepairAsync(stream,s,"背包装备位置或数量有变化，请重新选择。"); return; }
 				targets.Add((0, (ushort)it.Slot, it.Slot, (int)it.ItemId, -1));
 			}
 		}
