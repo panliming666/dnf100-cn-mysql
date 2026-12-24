@@ -1,0 +1,31 @@
+name: 一次性清理已合并GM分支
+on:
+  push:
+    branches: ['ci/original-regression-20261224']
+    paths: ['.github/workflows/prune-gm-merged-20261224.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: true
+          sparse-checkout: .github/workflows
+      - name: Verify exact dev and both merged refs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = '82ec3bfa2c704d9dbb184a14351f211502e08284'
+          git fetch --no-tags --depth=2 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = '82ec3bfa2c704d9dbb184a14351f211502e08284'
+          test "$(git ls-remote origin refs/heads/feature/gm-mailbox-history-regression | cut -f1)" = '82ec3bfa2c704d9dbb184a14351f211502e08284'
+          test "$(git ls-remote origin refs/heads/feature/gm-auction-own | cut -f1)" = 'ff520369af961806d2bedddf51356813d8a2fb91'
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent ff520369af961806d2bedddf51356813d8a2fb91'
+          git push --atomic '--force-with-lease=refs/heads/feature/gm-mailbox-history-regression:82ec3bfa2c704d9dbb184a14351f211502e08284' '--force-with-lease=refs/heads/feature/gm-auction-own:ff520369af961806d2bedddf51356813d8a2fb91' origin ':refs/heads/feature/gm-mailbox-history-regression' ':refs/heads/feature/gm-auction-own'

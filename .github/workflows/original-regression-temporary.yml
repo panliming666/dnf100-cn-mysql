@@ -2,6 +2,7 @@ name: 原版修复临时云端回归
 on:
   push:
     branches: ['ci/original-regression-20261224']
+    paths-ignore: ['.github/workflows/prune-*.yml']
   workflow_dispatch:
 
 permissions:
