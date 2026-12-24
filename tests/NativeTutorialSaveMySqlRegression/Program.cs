@@ -137,7 +137,8 @@ try
         }
         var move=new byte[64];move[0]=(byte)(x+1);move[1]=0;
         var moved=Send(45,move);
-        Require(Ack(moved,45)&&Noti(moved,29)>0&&session.MapId==map+1&&session.Phase=="DungeonSelect",
+        // Native ordinary tutorial C45 keeps Dungeon phase; the next C37 confirms the loaded room.
+        Require(Ack(moved,45)&&Noti(moved,29)>0&&session.MapId==map+1&&session.Phase=="Dungeon",
             "actual native adjacent tutorial door "+(map+1));
     }
     Load(76023);
