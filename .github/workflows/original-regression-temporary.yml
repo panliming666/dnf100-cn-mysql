@@ -45,6 +45,8 @@ jobs:
         run: dotnet run --project tests/NativeBindingsRegression/NativeBindingsRegression.csproj -c Release
       - name: Native nested gift classification
         run: dotnet run --project tests/NativeNestedGiftRegression/NativeNestedGiftRegression.csproj -c Release
+      - name: Equipment disassembly and expert recovery
+        run: dotnet run --project tests/EquipmentDisassemblyRegression/EquipmentDisassemblyRegression.csproj -c Release
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |
