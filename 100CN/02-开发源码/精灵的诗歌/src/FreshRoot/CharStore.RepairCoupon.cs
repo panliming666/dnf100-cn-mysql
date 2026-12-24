@@ -61,9 +61,15 @@ public sealed partial class CharStore
 
 public sealed partial class GameServer
 {
+    // Coupon repair observes the same loaded, living dungeon boundary as
+    // ordinary repair; the voucher's own dungeon restriction is still checked by CharStore.
+    internal static bool RepairToolSceneReady(GameSession s) =>
+        s.Phase=="Town" || (s.Phase=="Dungeon" && s.DungeonId!=0 && s.MapId!=0 && !s.PlayerDead);
+
     private async Task RepairWithToolAsync(Stream stream,GameSession s,byte list,ushort slot,ushort tool)
     {
-        var saved=_store.RepairWithTool(s.Selected!,list,slot,tool,s.Phase,s.DungeonId);
+        var saved=RepairToolSceneReady(s)
+            ? _store.RepairWithTool(s.Selected!,list,slot,tool,s.Phase,s.DungeonId) : null;
         if (saved==null)
         {
             await DenyRepairAsync(stream,s,"修理券未消耗。请检查装备耐久度、锁定状态和修理券的使用地点。");
