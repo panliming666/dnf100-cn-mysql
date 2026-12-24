@@ -54,3 +54,47 @@ jobs:
           dotnet run --project tests/StoryDummyRegression -c Release
           dotnet run --project tests/StoryElevatorRegression -c Release
           dotnet run --project tests/SeriaShopRegression -c Release
+
+  local-gm-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /100CN/Directory.Build.props
+            /100CN/Directory.Build.targets
+            /100CN/NuGet.Config
+            /100CN/global.json
+            /100CN/构建支持/离线包/
+            /100CN/02-开发源码/100CN启动器/*.cs
+            /100CN/02-开发源码/100CN启动器/*.csproj
+            /100CN/02-开发源码/100CN启动器/启动器.ico
+            /100CN/02-开发源码/100CN启动器/活动周期.json
+            /100CN/02-开发源码/100CN启动器/界面/GM管理.html
+            /100CN/02-开发源码/100CN启动器/界面/GM管理.js
+            /100CN/02-开发源码/100CN启动器/界面/GM操作.js
+            /100CN/02-开发源码/100CN启动器/界面/GM个人查询.js
+            /100CN/02-开发源码/MOD管理核心/*.cs
+            /100CN/02-开发源码/RemoteTransport/*.cs
+            /tests/GmPersonalReadUiRegression/
+            /tests/RemoteGmInventoryRegression/package.json
+            /tests/RemoteGmInventoryRegression/package-lock.json
+          sparse-checkout-cone-mode: false
+      - name: Real launcher JavaScript with synthetic WebView
+        run: |
+          node --version
+          npm ci --ignore-scripts --no-audit --no-fund --prefix tests/RemoteGmInventoryRegression
+          node tests/GmPersonalReadUiRegression/run.cjs
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '10.0.405'
+      - name: Compile launcher source only, no embedded resources or launch
+        shell: bash
+        run: |
+          set -euo pipefail
+          project='100CN/02-开发源码/100CN启动器/100CN启动器.csproj'
+          dotnet restore "$project" --source "$PWD/100CN/构建支持/离线包" --source https://api.nuget.org/v3/index.json /p:EnableWindowsTargeting=true /p:DesignTimeBuild=true
+          dotnet build "$project" --no-restore -c Release -m:1 /p:EnableWindowsTargeting=true /p:DesignTimeBuild=true /p:SkipCompilerExecution=false /p:UseSharedCompilation=false
+          test -s '100CN/02-开发源码/100CN启动器/bin/Release/net10.0-windows/100CN启动器.dll'

@@ -3,9 +3,9 @@
 const el=id=>document.getElementById(id);
 const groups={core:"常用功能",other:"管理工具",dev:"开发调试"};
 const normalGroups=[
- ["邮件",["mail","物品邮件","mail"],["batch","批量邮件","gift"]],
+ ["邮件",["mail","物品邮件","mail"],["batch","批量邮件","gift"],["post-history","邮件历史查询","mail"]],
  ["角色",["money","金币与点券","coin"],["grow","疲劳与等级","user"],["quest","任务进度","task"],["counter","副本次数","map"],["gear","装备属性","layers"]],
- ["管理",["event","全服活动","calendar"],["undo","快照撤销","undo"],["records","操作记录","clock"]]
+ ["管理",["auction-own","个人拍卖查询","coin"],["event","全服活动","calendar"],["undo","快照撤销","undo"],["records","操作记录","clock"]]
 ];
 const panelGroups=[
  ["角色",["role","角色进阶","user"],["bag","背包与装备","box"],["affix","词条自定义","diamond"],["cargo","仓库与金库","layers"],["jobs","任务批处理","task"]],
@@ -50,6 +50,8 @@ const entries=[
  ["other","发放清单与回执","查装备选项，准备批次、按人发信、查看个人和整批回执。","已送达项不会重发","item-options · full-prepare · full-mail · receipt · full-receipt","准备清单不会发信。确认发送后，重开启动器可以继续补发。","batch"],
  ["other","单件装备属性","分别调整背包或身上装备的强化、增幅属性和等级。","角色离线","gm-gear · gm-gear-set","按物品所在位置核对，保留同名其他装备。","gear"],
  ["other","操作前快照与撤销","按角色查看变更记录，在没有冲突时撤销。","角色离线","gm-history · gm-undo","只保留最近 30 次相关修改，不撤销已寄出的邮件或全服设置。","undo"],
+ ["other","邮件历史查询","按角色与账号查询留存邮件，按编号翻页。","仅本机查看，不领取或删除","gm-panel/post-history","每页最多 50 封；只显示邮件摘要及附件状态。","post-history"],
+ ["other","个人拍卖查询","按角色与账号查询当前个人拍卖在售记录。","仅本机查看，不上架或撤单","gm-auction-own","每页 20 条，拍卖关闭时显示状态。","auction-own"],
  ["other","操作记录","查看最近的操作对象、时间和回执。","本次打开启动器期间","records","保留最近 100 条，关闭后可在启动日志中查看。","records"],
  ["dev","开发调试","对指定在线角色所在房间发起一次开发清房。","仅供主动测试","test-clear-room-now","进入副本后明确勾选并确认。按正常击杀流程结算，会改变测试角色进度。","debug"]
 ];

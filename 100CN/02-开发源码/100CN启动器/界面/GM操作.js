@@ -17,7 +17,7 @@
   const tabs=new Set(["control",...Array.from(by("links").querySelectorAll("a"),a=>a.hash.slice(1))]);
   let panel="role",tab="mail",selected=0,snapshot=null,role=null,data=null,task=null,queued=false,writing=false,mode=null;
   const canSearchItems=()=>["mail","batch","control"].includes(tab);
-  let serial=0,buildReview=null;
+  let serial=0,buildReview=null,selectedAccount=null,knownPeople=[];
   let questOptions={awaken:false,faction:0},lastBatch=null;
   const attrs=["强化","增幅 · 力量","增幅 · 智力","增幅 · 体力","增幅 · 精神"];
   const attrChoices=attrs.map((s,i)=>[i,s]);
@@ -117,11 +117,17 @@
       by("reloadGm").focus();
     }
   }
-  async function load(success="",eventRevision=null) {
+  const personalRead=tab=>tab==="post-history"||tab==="auction-own";
+  async function load(success="",eventRevision=null,personalPage=null) {
     if(!tabs.has(tab))return;
     if(task){queued=true;return;}
     queued=false;buildReview=null;clearEventPanel();
     const view=tab;
+    const personal=personalRead(view);
+    const requested=selected;
+    const knownAccount=personal&&requested!==0?selectedAccount:null;
+    const readArgs=personal?{...(knownAccount?{readAccountId:knownAccount}:{}),...(personalPage||{})}:{};
+    if(personal){snapshot=null;data=null;role=null;}
     lock(true);
     showInfo(success);
     by("workspace").scrollTop=review.scrollTop=0;
@@ -130,8 +136,9 @@
     if(view==="event")by("eventVersion").textContent="读取活动中…";
     full("正在读取"+(view==="records"?"操作记录":"本机数据"),view==="records"?"":"首次打开会自动准备本机服务。");
     try{
-      const result=await request({kind:"load",tab:view,characterId:view==="event"?0:selected,...(view==="quest"?questOptions:view==="control"?{panel}:{})});
-      if(queued||tab!==view)return;
+      const result=await request({kind:"load",tab:view,characterId:view==="event"?0:selected,...(view==="quest"?questOptions:view==="control"?{panel}:readArgs)});
+      if(queued||tab!==view||personal&&selected!==requested)return;
+      if(personal&&(requested!==0&&result.selected!==requested||knownAccount&&!result.people.some(c=>c.characterId===result.selected&&c.accountId===knownAccount)))throw new Error("所选角色或账号已变化，请刷新。");
       if(view==="records"){
         by("connection").textContent="本次会话";
         if(!snapshot)by("person").replaceChildren(new Option("全部角色","0"));
@@ -155,7 +162,9 @@
         return;
       }
       selected=result.selected;
+      knownPeople=result.people;
       role=result.people.find(c=>c.characterId===selected);
+      selectedAccount=role?.accountId??null;
       by("person").replaceChildren(...result.people.map(c=>new Option(c.name+" · Lv."+c.level,String(c.characterId))));
       if(!role)by("person").add(new Option("暂无角色","0"));
       by("person").value=String(selected);
@@ -164,7 +173,15 @@
       by("connection").title="当前存储方式　"+result.backend;
       if(!role){full("还没有角色","从首页进入游戏，创建角色后再回到这里刷新。");return;}
       by("workspace").classList.remove("gm-single");review.hidden=false;
-      if(tab==="control"){
+      if(personal){
+        if(result.ticket!=null||typeof result.readView!=="string"||!result.readView)throw new Error("只读查询返回无效。");
+        full(view==="post-history"?"邮件历史查询":"个人拍卖查询","本机 · "+role.name+" · #"+role.characterId+" · 只读");
+        const current=snapshot,target=role;
+        mountGmPersonalRead(editor.querySelector(".fields"),view,data,target,options=>{
+          if(task||queued||tab!==view||snapshot!==current||selected!==target.characterId||role?.accountId!==target.accountId)return;
+          void load("",null,Object.keys(options).length?{...options,readAccountId:target.accountId,readView:current.readView}:null);
+        });
+      }else if(tab==="control"){
         by("workspace").scrollTop=0;
         mountGmPanel({role,panel:data.panel,data:data.data,names:result.names||{},editor,review,by,esc,num,val,fmt,valid,
           field,choice,pair,btn,screen,dialog,table,showInfo,chooseItem,preview,offline,questName,gradeNames,setReview:fn=>{buildReview=fn;}});
@@ -172,6 +189,8 @@
       buildReview?.();
     }catch(e){
       snapshot=null;
+      if(personal&&(queued||tab!==view||selected!==requested))return;
+      if(personal){role=null;data=null;selected=0;selectedAccount=null;knownPeople=[];}
       if(view==="event"){clearEventPanel();by("eventVersion").textContent="等待读取";}
       by("connection").textContent="读取未完成";
       by("person").replaceChildren(new Option("等待读取","0"));
@@ -186,7 +205,7 @@
       }
     }
   }
-  by("person").onchange=()=>{selected=Number(val("person"));mode=null;questOptions={awaken:false,faction:0};lastBatch=null;void load();};
+  by("person").onchange=()=>{selected=Number(val("person"));selectedAccount=knownPeople.find(c=>c.characterId===selected)?.accountId??null;mode=null;questOptions={awaken:false,faction:0};lastBatch=null;void load();};
   by("reloadGm").onclick=()=>{
     if(eventPanel?.dirty())eventPanel.discard("刷新",()=>void load());
     else void load();
