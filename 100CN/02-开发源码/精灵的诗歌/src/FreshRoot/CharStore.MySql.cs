@@ -24,6 +24,20 @@ public sealed partial class CharStore
     internal byte[]? PeekNativeDocument(string key) => mysql.PeekDocument(key);
     internal void SaveNativeDocument(string key, byte[] value) => mysql.SaveDocument(key, value);
 
+    // Capture cached role snapshot and its world revision together under
+    // the existing world lock. Gift commits recheck this revision in SQL.
+    internal (CharRow? Role,CharRow[] AccountRoles,long Revision) LoginGiftWorldSnapshot(int id,string account)
+    {
+        lock(_gate)
+        {
+            var roles=_file.Characters.Where(c=>c.AccountId==account).ToArray();
+            return (roles.SingleOrDefault(c=>c.Id==id),roles,mysql.WorldRevision);
+        }
+    }
+
+    internal void SaveLoginGiftDocumentAtWorldRevision(byte[] value,long expectedWorld)
+        =>mysql.SaveDocumentAtWorldRevision("auction-mailbox",value,expectedWorld);
+
     private FileDb ReadMySqlWorld() => JsonSerializer.Deserialize<FileDb>(mysql.CommittedSnapshot)
         ?? throw new InvalidDataException("MySQL 100 存档为空。");
 
