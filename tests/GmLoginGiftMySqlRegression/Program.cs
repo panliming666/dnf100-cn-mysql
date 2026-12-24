@@ -5,6 +5,10 @@ using System.Globalization;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Net;
+using System.Net.Sockets;
+using System.Net.Http;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -422,6 +426,187 @@ try
     int mailWithAuto=MailCount();
     Check(mailWithAuto==3,"one existing letter plus exactly two automatic account letters");
 
+
+    // Stage4: actual HTTPS host on an ephemeral IPv4 loopback port with a
+    // generated certificate pinned by exact SHA256 and an isolated fixture
+    // operator. No deployed gateway, live users, or external connections.
+    using var key=RSA.Create(2048);
+    var certificateRequest=new CertificateRequest("CN=cn100-audit-loopback",key,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
+    using var certificate=certificateRequest.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1),DateTimeOffset.UtcNow.AddHours(1));
+    string certFile=Path.Combine(output,"audit-cert.pem"),keyFile=Path.Combine(output,"audit-key.pem"),credentialFile=Path.Combine(output,"audit-gm.json");
+    File.WriteAllText(certFile,certificate.ExportCertificatePem());
+    File.WriteAllText(keyFile,key.ExportPkcs8PrivateKeyPem());
+    const string gmUser="syntheticgm",gmPassword="synthetic-https-only-password";
+    File.WriteAllText(credentialFile,JsonSerializer.Serialize(new{username=gmUser,passwordHash=CharStore.HashPassword(gmPassword)}));
+    string pin=certificate.GetCertHashString(HashAlgorithmName.SHA256);
+    var webType=typeof(GameServer).Assembly.GetType("FreshRoot.RemoteGmWebHost")!;
+    var runWeb=webType.GetMethod("RunAsync",instance)!;
+    bool Okay(JsonElement response)=>response.GetProperty("ok").GetBoolean();
+    static JsonElement Empty()=>JsonSerializer.SerializeToElement(new{});
+    async Task<(int Status,JsonElement Body)> Post(HttpClient client,string path,string json,string? csrf=null,string? origin=null)
+    {
+        using var request=new HttpRequestMessage(HttpMethod.Post,path)
+        {
+            Version=HttpVersion.Version11,VersionPolicy=HttpVersionPolicy.RequestVersionExact,
+            Content=new StringContent(json,Encoding.UTF8,"application/json")
+        };
+        request.Headers.TryAddWithoutValidation("Origin",origin??client.BaseAddress!.GetLeftPart(UriPartial.Authority));
+        if(csrf!=null)request.Headers.TryAddWithoutValidation("X-CSRF-Token",csrf);
+        using var response=await client.SendAsync(request);
+        using var parsed=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return ((int)response.StatusCode,parsed.RootElement.Clone());
+    }
+    async Task<string> WebLogin(HttpClient client)
+    {
+        var reply=await Post(client,"api/session",JsonSerializer.Serialize(new{username=gmUser,password=gmPassword}));
+        Check(reply.Status==200&&Okay(reply.Body),"actual loopback synthetic GM HTTPS login succeeds");
+        return reply.Body.GetProperty("csrf").GetString()!;
+    }
+    Task<(int Status,JsonElement Body)> Command(HttpClient client,string op,JsonElement payload,string? csrf=null,Guid? requestId=null,string? origin=null)
+        =>Post(client,"api/command",JsonSerializer.Serialize(new{operation=op,payload,requestId=requestId?.ToString()}),csrf,origin);
+    const string readOp="gift-campaigns-read",saveOp="gift-campaigns-save";
+    JsonElement Payload(long revision,long id,bool enabled,bool confirm,string name="合成网页赠送")
+        =>JsonSerializer.SerializeToElement(new
+        {
+            revision,confirmActive=confirm,campaign=new
+            {
+                id,name,enabled,claimScope=1,
+                newCharacterGift=new{enabled=true,title="合成新角色",body="合成配置文字",gold=0,attachments=Array.Empty<object>()},
+                existingCharacterGift=new{enabled=true,title="合成旧角色",body="合成配置文字",gold=0,attachments=Array.Empty<object>()}
+            }
+        });
+    string? MailboxJson()=>Mailbox()?.ToJsonString();
+    int ReceiptRows(Guid id)
+    {
+        using var sql=new MySqlConnection(connection);sql.Open();
+        using var cmd=new MySqlCommand("SELECT COUNT(*) FROM cn100_documents WHERE document_key=@key",sql);
+        cmd.Parameters.AddWithValue("@key","remote-gm-"+id.ToString("N"));
+        return Convert.ToInt32(cmd.ExecuteScalar());
+    }
+    async Task WithWeb(bool enabled,Func<HttpClient,GameServer,Task> action)
+    {
+        int port;
+        var reservation=new TcpListener(IPAddress.Loopback,0);
+        reservation.Start();port=((IPEndPoint)reservation.LocalEndpoint).Port;reservation.Stop();
+        var localConfig=new RemoteServerConfig
+        {
+            Enabled=true,GmEnabled=true,GmGiftCampaignsEnabled=enabled,
+            BindAddress="127.0.0.1",GmWebPort=port,
+            CertificatePath=certFile,PrivateKeyPath=keyFile,GmCredentialPath=credentialFile
+        };
+        var storeForWeb=Open();var gameForWeb=NewGame(storeForWeb);
+        using var host=(IDisposable)Activator.CreateInstance(webType,instance,null,
+            [localConfig,new GmApplication(storeForWeb,gameForWeb,log,output),storeForWeb,log],null)!;
+        using var stopped=new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var running=(Task)runWeb.Invoke(host,[stopped.Token])!;
+        using var handler=new HttpClientHandler
+        {
+            UseProxy=false,AllowAutoRedirect=false,UseCookies=true,
+            ServerCertificateCustomValidationCallback=(request,cert,_,_)=>
+                request.RequestUri!.Host=="127.0.0.1"&&cert?.GetCertHashString(HashAlgorithmName.SHA256)==pin
+        };
+        using var client=new HttpClient(handler)
+        {BaseAddress=new Uri($"https://127.0.0.1:{port}/"),Timeout=TimeSpan.FromSeconds(20)};
+        try{await action(client,gameForWeb);}
+        finally{stopped.Cancel();await running;}
+    }
+    var oldRemoteConfig=JsonSerializer.Deserialize<RemoteServerConfig>("{\"Enabled\":true,\"GmEnabled\":true}")!;
+    Check(!oldRemoteConfig.GmGiftCampaignsEnabled,"existing config missing gift capability remains disabled");
+    await WithWeb(false,async(client,_)=>
+    {
+        string before=Fingerprint();var request=Guid.NewGuid();
+        var denied=await Command(client,readOp,Empty());
+        Check(denied.Status==401&&!Okay(denied.Body),"unauthenticated actual HTTPS gift read is rejected");
+        string csrf=await WebLogin(client);
+        var rd=await Command(client,readOp,Empty(),csrf);
+        var wr=await Command(client,saveOp,Payload(0,0,false,false),csrf,request);
+        Check(!Okay(rd.Body)&&!Okay(wr.Body)&&ReceiptRows(request)==0&&Fingerprint()==before,
+            "default-off actual HTTPS denies both gift routes before receipts or native reads/writes");
+        var existing=await Command(client,"events-status",Empty(),csrf);
+        Check(Okay(existing.Body),"ordinary existing event status remains accessible under unchanged GM permission");
+    });
+    await WithWeb(true,async(client,webGame)=>
+    {
+        string csrf=await WebLogin(client);string before=Fingerprint();var invalid=Guid.NewGuid();
+        var wrongCsrf=await Command(client,saveOp,Payload(0,0,false,false),"wrong-synthetic-csrf",invalid);
+        var wrongOrigin=await Command(client,saveOp,Payload(0,0,false,false),csrf,invalid, "https://invalid.example");
+        Check(wrongCsrf.Status==403&&wrongOrigin.Status==403&&ReceiptRows(invalid)==0&&Fingerprint()==before,
+            "actual configured HTTPS route still rejects invalid CSRF and cross origin before receipt");
+        var readReply=await Command(client,readOp,Empty(),csrf);
+        var webView=readReply.Body.GetProperty("data");
+        long version=webView.GetProperty("revision").GetInt64();
+        Check(Okay(readReply.Body)&&webView.GetProperty("campaigns").GetArrayLength()>0&&
+            webView.GetProperty("counts").GetArrayLength()==webView.GetProperty("campaigns").GetArrayLength()&&
+            !webView.TryGetProperty("reservations",out _)&&!webView.GetRawText().Contains("\"accountId\"")&&
+            !webView.GetRawText().Contains("\"characterId\"")&&!webView.GetRawText().Contains("\"scopeKey\"")&&Fingerprint()==before,
+            "enabled actual read projects config and only aggregate receipt counts, and is read-only");
+        var unexpected=JsonNode.Parse(Payload(version,0,false,false).GetRawText())!.AsObject();
+        unexpected["roleId"]=a.Id;
+        var malformed=await Command(client,saveOp,JsonSerializer.SerializeToElement(unexpected),csrf,invalid);
+        var noGuid=await Command(client,saveOp,Payload(version,0,false,false),csrf);
+        Check(!Okay(malformed.Body)&&!Okay(noGuid.Body)&&ReceiptRows(invalid)==0&&Fingerprint()==before,
+            "unsupported role field and missing operation GUID are rejected before receipt");
+        var invalidRead=await Command(client,readOp,JsonSerializer.SerializeToElement(new{charId=a.Id}),csrf);
+        Check(!Okay(invalidRead.Body)&&Fingerprint()==before,"gift read does not accept role selectors");
+        string? ledgerBefore=MailboxJson();int countBefore=MailCount();
+        var illicit=await Command(client,saveOp,Payload(version,0,true,true),csrf,Guid.NewGuid());
+        Check(!Okay(illicit.Body)&&MailboxJson()==ledgerBefore&&MailCount()==countBefore,
+            "even opt-in GM cannot create an already enabled campaign");
+        var request=Guid.NewGuid();var draftPayload=Payload(version,0,false,false);
+        var startBefore=DateTimeOffset.UtcNow;
+        var webDraft=await Command(client,saveOp,draftPayload,csrf,request);
+        var newView=webDraft.Body.GetProperty("data");
+        var created=newView.GetProperty("campaigns").EnumerateArray().OrderBy(x=>x.GetProperty("id").GetInt64()).Last();
+        long idWeb=created.GetProperty("id").GetInt64(),savedVersion=newView.GetProperty("revision").GetInt64();
+        var defaultStart=created.GetProperty("startUtc").GetDateTimeOffset();
+        Check(Okay(webDraft.Body)&&!created.GetProperty("enabled").GetBoolean()&&savedVersion==version+1&&
+            defaultStart>=startBefore.AddMilliseconds(-2)&&defaultStart<=DateTimeOffset.UtcNow&&
+            ReceiptRows(request)==1&&MailCount()==countBefore&&!newView.TryGetProperty("reservations",out _),
+            "actual cold configured HTTPS creates a disabled draft, trusted default start, receipt and safe projection");
+        string afterDraft=Fingerprint();
+        var replay=await Command(client,saveOp,draftPayload,csrf,request);
+        var different=await Command(client,saveOp,Payload(version,0,false,false,"不同请求"),csrf,request);
+        Check(Okay(replay.Body)&&JsonElement.DeepEquals(replay.Body,webDraft.Body)&&!Okay(different.Body)&&Fingerprint()==afterDraft,
+            "real durable web GUID replay is idempotent and different operation content refuses");
+        string? unchangedMailbox=MailboxJson();
+        var stale=await Command(client,saveOp,Payload(version,idWeb,true,true),csrf,Guid.NewGuid());
+        var noConfirm=await Command(client,saveOp,Payload(savedVersion,idWeb,true,false),csrf,Guid.NewGuid());
+        Check(!Okay(stale.Body)&&!Okay(noConfirm.Body)&&MailboxJson()==unchangedMailbox&&MailCount()==countBefore,
+            "actual stale ledger revision and unconfirmed enable cannot change campaign or deliver");
+        var enable=await Command(client,saveOp,Payload(savedVersion,idWeb,true,true),csrf,Guid.NewGuid());
+        long enabledVersion=enable.Body.GetProperty("data").GetProperty("revision").GetInt64();
+        Check(Okay(enable.Body)&&enabledVersion==savedVersion+1&&MailCount()==countBefore,
+            "explicit synthetic configuration confirmation activates only config without automatic mail");
+        unchangedMailbox=MailboxJson();
+        var editActive=await Command(client,saveOp,Payload(enabledVersion,idWeb,true,false,"未确认编辑"),csrf,Guid.NewGuid());
+        var disableActive=await Command(client,saveOp,Payload(enabledVersion,idWeb,false,false),csrf,Guid.NewGuid());
+        Check(!Okay(editActive.Body)&&!Okay(disableActive.Body)&&MailboxJson()==unchangedMailbox,
+            "any edit of an already active activity requires separate explicit confirmation");
+        var disable=await Command(client,saveOp,Payload(enabledVersion,idWeb,false,true),csrf,Guid.NewGuid());
+        Check(Okay(disable.Body)&&MailCount()==countBefore,"explicit synthetic activity disable does not delete or deliver mail");
+        // Establish the normal service's loaded auction state, then emulate an
+        // unrelated writer advancing its mailbox revision in this audit DB.
+        _=await webGame.GmListInboxAsync(a.Id);
+        long lastVersion=disable.Body.GetProperty("data").GetProperty("revision").GetInt64();
+        RewriteMailbox("UPDATE cn100_documents SET revision=revision+1 WHERE document_key='auction-mailbox'");
+        long foreignRevision=DocRevision();string? foreignJson=MailboxJson();
+        var cas=await Command(client,saveOp,Payload(lastVersion,idWeb,false,false,"旧缓存测试"),csrf,Guid.NewGuid());
+        Check(!Okay(cas.Body)&&DocRevision()==foreignRevision&&MailboxJson()==foreignJson,
+            "existing cached management writer cannot acquire a foreign document revision through peek");
+    });
+    RewriteMailbox("UPDATE cn100_documents SET payload=JSON_SET(payload,'$.Pending',JSON_OBJECT()),revision=revision+1 WHERE document_key='auction-mailbox'");
+    await WithWeb(true,async(client,_)=>
+    {
+        string csrf=await WebLogin(client);string before=Fingerprint();string? pendingJson=MailboxJson();
+        var pendingRead=await Command(client,readOp,Empty(),csrf);
+        Check(!Okay(pendingRead.Body)&&Fingerprint()==before,
+            "cold actual HTTPS management read refuses durable pending trade with no recovery or write");
+        var badSave=await Command(client,saveOp,Payload(0,0,false,false),csrf,Guid.NewGuid());
+        Check(!Okay(badSave.Body)&&MailboxJson()==pendingJson,
+            "cold actual HTTPS management write refuses durable pending trade without recovery");
+    });
+    RewriteMailbox("UPDATE cn100_documents SET payload=JSON_SET(payload,'$.Pending',CAST('null' AS JSON)),revision=revision+1 WHERE document_key='auction-mailbox'");
+
     // A corrupt optional gift field must not break the ordinary mailbox nor
     // be silently replaced or erased by an unrelated existing mail action.
     RewriteMailbox("UPDATE cn100_documents SET payload=JSON_SET(payload,'$.LoginGiftLedger',CAST(@opaque AS JSON)),revision=revision+1 WHERE document_key='auction-mailbox'",
@@ -449,6 +634,13 @@ try
     var oldNullIds=await (Task<ulong[]>)ordinary.Invoke(nullGame,[a.Id,a.AccountId,item,1L,0L,"旧流程合成信","已有普通邮件原路"])!;
     Check(oldNullIds.Length==1&&Mailbox()!.ContainsKey("LoginGiftLedger")&&Mailbox()!["LoginGiftLedger"]==null,
         "ordinary existing write preserves present null rather than erasing it");
+    await WithWeb(true,async(client,_)=>
+    {
+        string csrf=await WebLogin(client);string before=Fingerprint();
+        var invalid=await Command(client,readOp,Empty(),csrf);
+        Check(!Okay(invalid.Body)&&Fingerprint()==before,
+            "cold actual HTTPS management read rejects malformed optional gift data without recovery");
+    });
     Console.WriteLine($"GM_LOGIN_GIFT_MYSQL_REGRESSION_PASS {checks} assertions");
 }
 finally

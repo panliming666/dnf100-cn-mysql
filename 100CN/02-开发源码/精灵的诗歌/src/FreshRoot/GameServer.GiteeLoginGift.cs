@@ -119,6 +119,59 @@ public sealed partial class GameServer
         return JsonSerializer.SerializeToElement(ParseLoginGiftLedger(value));
     }
 
+    // Dedicated management projection; never serialize frozen recipient plans,
+    // scope keys, account IDs, role IDs or historical mail IDs to the web.
+    private static JsonElement GiftManagementView(GmLoginGiftLedger ledger)
+        =>JsonSerializer.SerializeToElement(new
+        {
+            revision=ledger.Revision,campaigns=ledger.Campaigns,
+            counts=ledger.Campaigns.Select(c=>new
+            {
+                campaignId=c.Id,
+                pending=ledger.Reservations.Count(r=>r.Receipt.Key.CampaignId==c.Id&&r.Receipt.State==P.ReceiptState.Pending),
+                delivered=ledger.Reservations.Count(r=>r.Receipt.Key.CampaignId==c.Id&&r.Receipt.State==P.ReceiptState.Delivered),
+                failed=ledger.Reservations.Count(r=>r.Receipt.Key.CampaignId==c.Id&&r.Receipt.State==P.ReceiptState.Failed)
+            }).ToArray()
+        },GmGiftManagementWire.Json);
+
+    // Unlike the ordinary auction initialization, management never recovers
+    // prior pending trades, alters mailbox IDs, migrates files or writes on read.
+    private AuctionState GiftManagementMailbox(byte[]? saved)
+    {
+        if(saved==null)
+        {
+            if(File.Exists(AuctionFilePath()))throw new InvalidDataException("检测到旧邮箱文件，需先明确完成已有 MySQL 导入。");
+            return new AuctionState();
+        }
+        AuctionState state;
+        try{state=JsonSerializer.Deserialize<AuctionState>(saved)??throw new InvalidDataException("邮箱内容为空。");}
+        catch(JsonException ex){throw new InvalidDataException("邮箱配置无法读取，未覆盖。",ex);}
+        if(state.Mails==null||state.Listings==null||state.Bids==null||state.History==null||state.GmDeliveries==null)
+            throw new InvalidDataException("邮箱或拍卖记录不完整。");
+        if(state.Pending!=null)throw new InvalidDataException("邮箱存在未确认交易，暂不管理赠送活动。");
+        _=CurrentGiftLedger(state);
+        return state;
+    }
+
+    internal JsonElement ReadGiteeLoginGiftManagement()
+        =>GiftManagementView(CurrentGiftLedger(GiftManagementMailbox(_store.PeekNativeDocument("auction-mailbox"))));
+
+    // Caller must already hold _auctionLock; a cold writer reads once to
+    // establish its own document CAS. Existing cached state only peeks:
+    // do not hand an old auction writer somebody else's newer CAS revision.
+    private AuctionState GiftManagementStateLocked()
+    {
+        if(_auctionState==null)
+            return GiftManagementMailbox(_store.ReadNativeDocument("auction-mailbox"));
+        var durable=GiftManagementMailbox(_store.PeekNativeDocument("auction-mailbox"));
+        var current=_auctionState;
+        if(current.Pending!=null||
+           !JsonElement.DeepEquals(JsonSerializer.SerializeToElement(CurrentGiftLedger(current)),
+                                   JsonSerializer.SerializeToElement(CurrentGiftLedger(durable))))
+            throw new InvalidDataException("赠送账本或待核交易状态已变化，请先核对。");
+        return current;
+    }
+
     private void CommitLoginGiftLedger(AuctionState state,GmLoginGiftLedger next,long? expectedWorld=null)
     {
         ValidateLoginGiftLedger(next);
@@ -248,14 +301,22 @@ public sealed partial class GameServer
     // Explicit internal configuration operation. A new campaign can only
     // be saved disabled; enabling an existing config needs its own explicit
     // confirmation. No deletion/migration of claims is provided.
-    internal async Task<JsonElement> SaveGiteeLoginGiftCampaignAsync(long expectedRevision,P.Activity requested,bool enableConfirmed)
+    internal Task<JsonElement> SaveGiteeLoginGiftCampaignAsync(long expectedRevision,P.Activity requested,bool enableConfirmed)
+        =>SaveGiteeLoginGiftCampaignCoreAsync(expectedRevision,requested,enableConfirmed,false);
+
+    internal Task<JsonElement> SaveGiteeLoginGiftManagementAsync(long expectedRevision,P.Activity requested,bool confirmActive)
+        =>SaveGiteeLoginGiftCampaignCoreAsync(expectedRevision,requested,confirmActive,true);
+
+    private async Task<JsonElement> SaveGiteeLoginGiftCampaignCoreAsync(long expectedRevision,P.Activity requested,bool enableConfirmed,bool management)
     {
         if(requested==null||requested.Id<0||requested.Id==0&&requested.Enabled)
             throw new InvalidDataException("新赠送活动须先保存为关闭状态。");
-        var state=await EnsureAuctionStateAsync();
+        var state=management?null:await EnsureAuctionStateAsync();
         await _auctionLock.WaitAsync();
         try
         {
+            if(management)state=GiftManagementStateLocked();
+            if(state==null)throw new InvalidDataException("邮箱状态不可用。");
             var ledger=CurrentGiftLedger(state);
             if(ledger.Revision!=expectedRevision)
                 throw new InvalidDataException("创号赠送账本版本已变化，请重新读取。");
@@ -263,6 +324,8 @@ public sealed partial class GameServer
             if(requested.Id!=0&&prior==null)throw new InvalidDataException("不存在待更新的赠送活动。");
             if(requested.Enabled&&prior?.Enabled!=true&&!enableConfirmed)
                 throw new InvalidDataException("需要明确启用赠送活动。");
+            if(management&&!enableConfirmed&&(requested.Enabled||prior?.Enabled==true))
+                throw new InvalidDataException("启用或修改已启用的赠送活动需要独立明确确认。");
             if(prior!=null&&prior.ClaimScope!=requested.ClaimScope&&
                ledger.Reservations.Any(r=>r.Receipt.Key.CampaignId==prior.Id))
                 throw new InvalidDataException("已有领取账本，不允许直接修改领取范围。");
@@ -274,7 +337,14 @@ public sealed partial class GameServer
             candidate=CopyLoginCampaign(candidate);
             // Disabling/editing a draft remains possible even when its
             // attachment template is not supported by this first integration.
-            if(candidate.Enabled)
+            if(management)
+            {
+                // Gitee validates supplied template values even in a disabled
+                // draft. Unsupported instance/dated templates stay rejected.
+                _=NativeLoginGiftItems(candidate.NewCharacterGift!,null);
+                _=NativeLoginGiftItems(candidate.ExistingCharacterGift!,null);
+            }
+            else if(candidate.Enabled)
             {
                 if(candidate.NewCharacterGift!.Enabled)_=NativeLoginGiftItems(candidate.NewCharacterGift,null);
                 if(candidate.ExistingCharacterGift!.Enabled)_=NativeLoginGiftItems(candidate.ExistingCharacterGift,null);
@@ -284,8 +354,9 @@ public sealed partial class GameServer
                 NextCampaignId=requested.Id==0?checked(id+1):ledger.NextCampaignId,
                 Campaigns=ledger.Campaigns.Where(a=>a.Id!=id).Append(candidate).OrderBy(a=>a.Id).ToArray()
             };
+            var result=management?GiftManagementView(next):JsonSerializer.SerializeToElement(next);
             CommitLoginGiftLedger(state,next);
-            return JsonSerializer.SerializeToElement(next);
+            return result;
         }
         finally{_auctionLock.Release();}
     }
