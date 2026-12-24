@@ -1,0 +1,43 @@
+name: 原版修复临时云端回归
+on:
+  push:
+    branches: ['ci/original-regression-20261224']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  original-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            100CN/02-开发源码/精灵的诗歌/src/FreshRoot
+            tests
+          sparse-checkout-cone-mode: true
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '10.0.405'
+      - name: Build production server
+        run: dotnet build '100CN/02-开发源码/精灵的诗歌/src/FreshRoot/FreshRoot.csproj' -c Release -m:1 /p:UseSharedCompilation=false
+      - name: Native charm
+        run: dotnet run --project tests/NativeCharmBagRegression -c Release
+      - name: Teleport consumable guard
+        run: dotnet run --project tests/TeleportConsumableGuardRegression -c Release
+      - name: GM batch delivery preflight
+        run: dotnet run --project tests/GmBatchDeliveryRegression -c Release
+      - name: Story and other existing DB-free contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet build tests/FullFeatureRegression -c Release -m:1 /p:UseSharedCompilation=false
+          for flag in --story-object-contract --story-room-return-contract --story-boss-settlement-contract --hope-entry-contract --battlepass-visit-contract; do
+            dotnet run --no-build --project tests/FullFeatureRegression -c Release -- "$flag"
+          done
+          dotnet run --project tests/StoryDummyRegression -c Release
+          dotnet run --project tests/StoryElevatorRegression -c Release
+          dotnet run --project tests/SeriaShopRegression -c Release
