@@ -107,6 +107,12 @@ jobs:
         run: dotnet run --project tests/NativeSkillMasterCascadeRegression -c Release
       - name: Build native lost land doctor integration
         run: dotnet build tests/NativeLostLandDoctorMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
+      - name: Build native storm navigation eligibility integration
+        run: dotnet build tests/NativeStormNavigationEligibilityMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
+      - name: Native expert fixed cubes pure regression
+        run: dotnet run --project tests/NativeExpertFixedCubesRegression -c Release
+      - name: Native Bobi pet growth pure regression
+        run: dotnet run --project tests/NativeBobiPetGrowthRegression -c Release
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |
