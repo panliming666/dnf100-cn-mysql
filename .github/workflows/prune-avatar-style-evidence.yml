@@ -1,0 +1,23 @@
+name: 清理已合入C# 装扮核验文档分支
+on:
+  push:
+    branches: [ci/original-regression-20261224]
+    paths: [.github/workflows/prune-avatar-style-evidence.yml]
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/workflows
+      - run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "5e39bdbd241b0d034450ff327ac365d36fb00657"
+          git fetch --depth=2 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = "5e39bdbd241b0d034450ff327ac365d36fb00657"
+          test "$(git ls-remote origin refs/heads/docs/avatar-style-evidence | cut -f1)" = "5e39bdbd241b0d034450ff327ac365d36fb00657"
+          git push --atomic --force-with-lease=refs/heads/docs/avatar-style-evidence:5e39bdbd241b0d034450ff327ac365d36fb00657 origin :refs/heads/docs/avatar-style-evidence
+          test -z "$(git ls-remote origin refs/heads/docs/avatar-style-evidence)"
