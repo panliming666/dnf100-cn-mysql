@@ -1,0 +1,24 @@
+name: 清理已合入赠送活动管理界面分支
+on:
+  push:
+    branches: [ci/original-regression-20261224]
+    paths: [.github/workflows/prune-gift-ui.yml]
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/workflows
+      - run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "d18b72daac1dd42ae52549111d66eb3f575f6cb8"
+          git fetch --depth=2 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = "d18b72daac1dd42ae52549111d66eb3f575f6cb8"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent 38dc331c9f511f668fd43d379e1f6a100b4d6510'
+          test "$(git ls-remote origin refs/heads/feature/gitee-login-gift-ui | cut -f1)" = "38dc331c9f511f668fd43d379e1f6a100b4d6510"
+          git push --atomic --force-with-lease=refs/heads/feature/gitee-login-gift-ui:38dc331c9f511f668fd43d379e1f6a100b4d6510 origin :refs/heads/feature/gitee-login-gift-ui
+          test -z "$(git ls-remote origin refs/heads/feature/gitee-login-gift-ui)"
