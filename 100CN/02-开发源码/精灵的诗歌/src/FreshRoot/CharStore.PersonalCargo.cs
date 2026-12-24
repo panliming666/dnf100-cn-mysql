@@ -15,7 +15,7 @@ public sealed partial class CharStore {
       (!raidExpired || !RaidWeeklyItem(n![1]!.GetValue<long>()))).Select(n=>(n![0]!.GetValue<int>(),n[1]!.GetValue<long>(),n[2]!.GetValue<long>())).ToList();
  }
  public (CharRow Row,int Slot) MovePersonalCargo(CharRow expected,bool deposit,int sourceSlot,int targetSlot,uint count,long expectedItem){var plan=PlanPersonalCargo(expected,deposit,sourceSlot,targetSlot,count,expectedItem);return(plan.State==null?null:CommitCharacterState(expected,plan.State),plan.Slot);}
- private (string State,int Slot) PlanPersonalCargo(CharRow expected,bool deposit,int sourceSlot,int targetSlot,uint count,long expectedItem,int capacity=-1){
+ private (string State,int Slot) PlanPersonalCargo(CharRow expected,bool deposit,int sourceSlot,int targetSlot,uint count,long expectedItem,int capacity=-1,bool allowPlainRedirect=true){
   if(expected==null||count==0||count>StackCapacity(expectedItem))return(null,0);
   var transferStarted=DateTimeOffset.UtcNow;
   var originalState=JsonNode.Parse(expected.StateJson)!.AsObject();
@@ -58,6 +58,8 @@ public sealed partial class CharStore {
       targetSlot=Enumerable.Range(3,6).FirstOrDefault(pos=>!used.Contains(pos)&&Allowed(pos),-1);
    }
   }
+  else if(!deposit&&!single&&allowPlainRedirect)
+   targetSlot=PreferPlainWithdrawStack(expected,originalState,item,target,count,targetSlot,Allowed,CanStackAt);
   if(!Allowed(targetSlot))return(null,0);
   var other=target.SingleOrDefault(i=>i.Slot==targetSlot);
   if(other.ItemId>0&&(other.ItemId!=item.ItemId||single)||other.Count>StackCapacity(item.ItemId)-count)return(null,0);
