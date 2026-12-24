@@ -122,6 +122,8 @@ jobs:
         run: dotnet run --project tests/NativeCharacterNameOracle -c Release
       - name: Build native starter wear integration
         run: dotnet build tests/NativeStarterWearMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
+      - name: Native name exhaustive controlled oracle
+        run: timeout 240s dotnet run --project tests/NativeNameExhaustiveOracle -c Release -- --exhaustive --emit-chunks
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |
