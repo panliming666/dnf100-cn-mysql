@@ -133,16 +133,16 @@ try
         Body="PRIVATE-FIXTURE-BODY",Gold=50L,Cera=3L,CreatedAt=now-100,ExpiresAt=expired?now-1:now+3600,
         Read=false,Saved=false,Claimed=false,GoldClaimed=false,
         Items=new[]{new{ItemId=3300L,Count=2L,Claimed=false,RawItem=new byte[]{1,2,3}}}};
-    object Offer(ulong id,int seller,string account,bool expired=false,bool bot=false,bool consignment=false)=>new{
+    object Offer(ulong id,int seller,string account,bool expired=false,bool bot=false,bool consignment=false,long itemId=3300)=>new{
         Id=id,SellerCharId=seller,SellerAccount=account,SellerName="PRIVATE-FIXTURE-SELLER",
-        ItemId=3300L,Count=2L,UnitPrice=12u,TotalPrice=24u,ListedAt=now-100,
+        ItemId=itemId,Count=2L,UnitPrice=12u,TotalPrice=24u,ListedAt=now-100,
         ExpiresAt=expired?now-1:now+3600,IsBot=bot,IsConsignment=consignment,RawItem=new byte[]{1,2,3}};
     var letters=Enumerable.Range(0,205).Select(i=>Letter(mailFirst+(ulong)i,a.Id,a.AccountId,i==0)).ToList();
     letters.Add(Letter(mailFirst+1000,same.Id,same.AccountId));
     letters.Add(Letter(mailFirst+1001,b.Id,b.AccountId));
     letters.Add(Letter(mailFirst+1002,a.Id,b.AccountId)); // impossible owner pair: exclude
     letters.Add(Letter(mailFirst+1003,a.Id,"")); // legacy ambiguous account: exclude
-    var offers=Enumerable.Range(0,43).Select(i=>Offer(listingFirst+(ulong)i,a.Id,a.AccountId)).ToList();
+    var offers=Enumerable.Range(0,43).Select(i=>Offer(listingFirst+(ulong)i,a.Id,a.AccountId,itemId:i%2==0?3300L:3301L)).ToList();
     offers.Add(Offer(listingFirst+1000,same.Id,same.AccountId));
     offers.Add(Offer(listingFirst+1001,b.Id,b.AccountId));
     offers.Add(Offer(listingFirst+1002,a.Id,b.AccountId));
@@ -190,7 +190,27 @@ try
         "auction account mismatch denied before any other role's data");
     Check(!p1.GetRawText().Contains("PRIVATE-FIXTURE-SELLER")&&!p1.GetRawText().Contains("rawItem")&&
         !p1.GetRawText().Contains("sellerAccount"),"auction DTO excludes seller private fields and raw instance");
-    Check(Fingerprint()==baseline,"successful and denied real reads leave all SQL tables and generations unchanged");
+    // Mixed-item fixture: numeric ID filter is applied before paging and
+    // cannot admit any other account/role that lists the same item.
+    JsonElement Filter(uint item,int page=1)=>Call(app,"gm-auction-own",new{characterId=a.Id,accountId=a.AccountId,itemId=item,page,pageSize=20});
+    var f1=Filter(3300);var f2=Filter(3300,2);
+    var filtered=Ids(f1,"rows","listingId").Concat(Ids(f2,"rows","listingId")).ToArray();
+    Check(f1.GetProperty("total").GetInt32()==22&&f1.GetProperty("rows").GetArrayLength()==20&&
+        f2.GetProperty("rows").GetArrayLength()==2&&filtered.SequenceEqual(Enumerable.Range(0,43).Reverse()
+            .Where(i=>i%2==0).Select(i=>(listingFirst+(ulong)i).ToString(CultureInfo.InvariantCulture))),
+        "actual mixed-item MySQL filter precedes paging and excludes other owners, special and expired offers");
+    Check(f1.GetProperty("rows").EnumerateArray().Concat(f2.GetProperty("rows").EnumerateArray())
+        .All(r=>r.GetProperty("itemId").GetUInt32()==3300)&&Filter(3301).GetProperty("total").GetInt32()==21,
+        "different requested item IDs produce only their respective own eligible offers");
+    Check(Filter(3300,3).GetProperty("rows").GetArrayLength()==0&&Filter(uint.MaxValue).GetProperty("total").GetInt32()==0,
+        "filtered final page and maximum valid unsigned item ID with no matches");
+    Check(Refused(()=>Call(app,"gm-auction-own",new{characterId=a.Id,accountId=a.AccountId,itemId=0}),"参数")&&
+        Refused(()=>Call(app,"gm-auction-own",new{characterId=a.Id,accountId=a.AccountId,itemId=4294967296L}),"参数")&&
+        Refused(()=>Call(app,"gm-auction-own",new{characterId=a.Id,accountId=b.AccountId,itemId=3300}),"账号"),
+        "invalid and mismatched-owner item filters rejected on actual MySQL-backed command route");
+    Check(Call(app,"gm-auction-own",new{characterId=a.Id,accountId=a.AccountId,itemId=(uint?)null,page=1,pageSize=20})
+        .GetProperty("total").GetInt32()==43,"explicit empty filter restores complete own market");
+    Check(Fingerprint()==baseline,"successful and denied real reads including filter leave all SQL tables and generations unchanged");
 
     var cold=Reopen();var coldGame=Game(cold);var coldApp=App(cold,coldGame);
     Check(Market(coldApp,a).GetProperty("total").GetInt32()==43,"cold market reads confirmed durable snapshot");
