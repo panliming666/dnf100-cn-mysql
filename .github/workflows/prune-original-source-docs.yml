@@ -1,0 +1,27 @@
+name: 删除已合并原版源码核验文档分支
+on:
+  push:
+    branches: ['ci/original-regression-20261224']
+    paths: ['.github/workflows/prune-original-source-docs.yml']
+permissions:
+  contents: read
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: true
+          sparse-checkout: .github/workflows
+          sparse-checkout-cone-mode: true
+      - name: Verify identical dev and docs ref and delete
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = 'f090f3f3fcdd23f89dfee064b18b95a25d659884'
+          test "$(git ls-remote origin refs/heads/docs/original-source-archive-audit | cut -f1)" = 'f090f3f3fcdd23f89dfee064b18b95a25d659884'
+          git push --atomic '--force-with-lease=refs/heads/docs/original-source-archive-audit:f090f3f3fcdd23f89dfee064b18b95a25d659884' origin ':refs/heads/docs/original-source-archive-audit'
+          test -z "$(git ls-remote origin refs/heads/docs/original-source-archive-audit)"
