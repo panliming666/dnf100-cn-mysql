@@ -1,0 +1,24 @@
+name: 清理已合入C# 门票材料回归分支
+on:
+  push:
+    branches: [ci/original-regression-20261224]
+    paths: [.github/workflows/prune-raid-material-oracle.yml]
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/workflows
+      - run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "614751a642b1e9117e07c376761403f904daee7e"
+          git fetch --depth=2 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = "614751a642b1e9117e07c376761403f904daee7e"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent 42a18edd8df1dcee8b62d9b0b96bc3899646c700'
+          test "$(git ls-remote origin refs/heads/feature/native-raid-material-oracle | cut -f1)" = "42a18edd8df1dcee8b62d9b0b96bc3899646c700"
+          git push --atomic --force-with-lease=refs/heads/feature/native-raid-material-oracle:42a18edd8df1dcee8b62d9b0b96bc3899646c700 origin :refs/heads/feature/native-raid-material-oracle
+          test -z "$(git ls-remote origin refs/heads/feature/native-raid-material-oracle)"
