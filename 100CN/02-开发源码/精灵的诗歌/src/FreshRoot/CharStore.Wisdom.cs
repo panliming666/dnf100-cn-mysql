@@ -7,6 +7,11 @@ public sealed partial class CharStore {
  public CharRow SetWisdomReady(CharRow expected,uint quest,bool ready) {
   if(expected==null||!WisdomQuest(quest))return null;
   if(ready && (!GetAcceptedQuests(expected).Contains(quest) || GetCompletedQuests(expected).Contains(quest)))return null;
+  // Boarding the ship only requires 12121. The next navigation quest
+  // still requires its own level and completed 12122 before recording a
+  // new objective. Do not invalidate already stored readiness or resets.
+  if(ready && quest==12196 && !WisdomReady(expected,quest) &&
+     (expected.Level<96 || !QuestCatalog.RequirementsMet(expected,quest)))return null;
   var root=JsonNode.Parse(expected.StateJson).AsObject();
   if(root["wisdom_map_ready"] is not JsonObject)root["wisdom_map_ready"]=new JsonObject();
   root["wisdom_map_ready"][quest.ToString()]=ready;
