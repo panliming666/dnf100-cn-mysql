@@ -17,8 +17,8 @@ var read=production.GetMethod("Read",methods)!;
 var eligible=production.GetMethod("AtProduction",methods)!;
 var planMethod=typeof(CharStore).GetMethod("PlanRogerProduct",methods)!;
 object? Read(byte[] body)=>read.Invoke(null,[body]);
-bool Eligible(uint town,uint area,bool owner=true,string phase="Town",bool dead=false,byte run=0,uint party=0,bool raid=false)
-    => (bool)eligible.Invoke(null,[owner,phase,dead,run,party,raid,town,area])!;
+bool Eligible(uint town,uint area,bool owner=true,string phase="Town",bool dead=false,byte run=0,uint party=0,bool raid=false,CharRow? row=null)
+    => (bool)eligible.Invoke(null,[row??Fixture(0),owner,phase,dead,run,party,raid,town,area])!;
 byte[] Frame(uint recipe, ushort qty,byte mode=1,byte tail0=0,byte tail1=1)
 {
     byte[] body=new byte[9];
@@ -49,6 +49,7 @@ CharRow Edit(CharRow row,Action<JsonObject> action)
     var root=JsonNode.Parse(row.StateJson)!.AsObject();action(root);
     return row with {StateJson=root.ToJsonString()};
 }
+CharRow Gent(CharRow row)=>Edit(row,r=>r["completed_quests"]=new JsonArray(3515));
 (int Slot,uint Item,uint Quantity,(ushort Slot,uint Count)[] Debits)? Decode(object plan)
 {
     byte[] ack=Field<byte[]>(plan,"Ack");
@@ -81,6 +82,24 @@ Check(!Eligible(40,0,owner:false) && !Eligible(40,0,phase:"Dungeon") &&
       !Eligible(40,0,dead:true) && !Eligible(40,0,run:1) && !Eligible(40,0,party:1) &&
       !Eligible(40,0,raid:true),"owner, ordinary town, alive and no special/raid run required");
 
+// NPC59 occupies only Gent_Workshop; native access requires level63 and
+// completed 3515, not the unrelated Melvin side quest 5928.
+var gent=Gent(Fixture(100,(121,3030,3))) with {Level=63};
+Check(Eligible(6,0,row:gent),"Melvin native Gent workshop admitted at exact access threshold");
+Check(!Eligible(6,0,row:gent with {Level=62}) && !Eligible(6,0,row:Fixture(0)) &&
+    !Eligible(6,0,row:Edit(gent,r=>r["completed_quests"]=new JsonArray(5928,3528))),
+    "Melvin requires actual region level and quest, not unrelated side quests");
+Check(Enumerable.Range(1,5).All(area=>!Eligible(6,(uint)area,row:gent)) &&
+    !Eligible(9,0,row:gent),"other Gent phases and unrelated towns rejected");
+Check(!Eligible(6,0,owner:false,row:gent) && !Eligible(6,0,phase:"Dungeon",row:gent) &&
+    !Eligible(6,0,dead:true,row:gent) && !Eligible(6,0,run:1,row:gent) &&
+    !Eligible(6,0,party:1,row:gent) && !Eligible(6,0,raid:true,row:gent),
+    "Melvin retains ordinary town ownership and activity checks");
+Check(Plan(gent with {Level=62},5057,1,6,0)==null &&
+    Plan(Fixture(100,(121,3030,3)),5057,1,6,0)==null &&
+    Enumerable.Range(1,5).All(area=>Plan(gent,5057,1,6,(uint)area)==null),
+    "direct transaction planner also rejects ineligible Melvin access");
+
 // Independent expected vectors from the current embedded product20 table.
 var vectors=new List<(uint Recipe,uint Source,int Required,int Price,uint Output)>();
 uint[] sources=[3030,3028,3142,3027,3151,3156];
@@ -107,6 +126,12 @@ foreach(var v in vectors)
       ack is {} a && a.Item==v.Output && a.Quantity==qty && a.Slot>=121 &&
       a.Debits.SequenceEqual(new (ushort,uint)[]{(121,(uint)need),(0,(uint)charge)}),
       $"recipe {v.Recipe} quantity {qty}: exact materials, gold, reward and C25 deltas");
+    var gentRow=Gent(row) with {Level=63};
+    var roger=Plan(gentRow,v.Recipe,qty)!;
+    var melvin=Plan(gentRow,v.Recipe,qty,6,0);
+    Check(melvin!=null && Field<string>(melvin,"State")==Field<string>(roger,"State") &&
+        Field<byte[]>(melvin,"Ack").SequenceEqual(Field<byte[]>(roger,"Ack")),
+        $"Melvin recipe {v.Recipe} quantity {qty}: identical transaction and C25 bytes");
  }
 
 var split=Fixture(500,(121,3030,2),(122,3030,4),(123,3134,7),(124,3134,50));
@@ -151,4 +176,12 @@ var largePlan=Plan(large,5057,65535)!;var largeAfter=After(large,largePlan);
 Check(Count(largeAfter,3134)==65535 && CharStore.GetGold(largeAfter)==4000000-50*65535 &&
     Decode(largePlan)!.Value.Quantity==65535,"U16 maximum uses non-overflowing exact costs and reward");
 
-Console.WriteLine($"Roger production C25: {checks} assertions passed (synthetic state, no database/client).");
+var gentSplit=Gent(split);
+var gentMerged=Plan(gentSplit,5057,5,6,0)!;
+Check(Field<byte[]>(gentMerged,"Ack").SequenceEqual(Field<byte[]>(Plan(gentSplit,5057,5)!,"Ack")) &&
+    Plan(Gent(oneLocked),5057,5,6,0)==null &&
+    Plan(Gent(full),5057,1,6,0)==null &&
+    Plan(Gent(Fixture(49,(121,3030,1))),5057,1,6,0)==null,
+    "Melvin preserves split stack delta, locked input, full bag and insufficient gold protection");
+
+Console.WriteLine($"Roger/Melvin production C25: {checks} assertions passed (synthetic state, no database/client).");

@@ -24,10 +24,17 @@ internal static class RogerProduction
         return new Request(recipe, quantity);
     }
 
-    internal static bool AtProduction(bool owner, string phase, bool dead, byte run, uint party,
+    // NPC59 is Melvin (quests 5928/5929); original NPC MAP phases place
+    // him in Gent_Workshop 6/0. v5 identifies both NPCs as product20.
+    // The native C25 payload has no NPC ID, so do not infer a broader area.
+    internal static bool AtMaterialProducer(CharRow row,uint town,uint area) =>
+        LevelShops.AtRoger(town,area) ||
+        (NpcFavorCN.OwnerAt(59,town,area)==59 && TownResume.RegionAccessAllowed(row,town,area));
+
+    internal static bool AtProduction(CharRow row,bool owner, string phase, bool dead, byte run, uint party,
         bool raid, uint town, uint area) =>
         owner && phase == "Town" && !dead && run == 0 && party == 0 && !raid &&
-        LevelShops.AtRoger(town, area);
+        AtMaterialProducer(row,town,area);
 }
 
 public sealed partial class CharStore
@@ -40,9 +47,9 @@ public sealed partial class CharStore
     internal static RogerProductPlan? PlanRogerProduct(CharRow row, uint town, uint area, uint recipe,
         ushort quantity, out string reason)
     {
-        reason = "请在罗杰的生产窗口确认有效配方与数量。";
+        reason = "请在罗杰或梅尔文的生产窗口确认有效配方与数量。";
         if (row == null || row.Level < 1 || row.Job is <0 or >=16 ||
-            !LevelShops.AtRoger(town, area) || quantity == 0 ||
+            !RogerProduction.AtMaterialProducer(row,town,area) || quantity == 0 ||
             LevelShops.RogerProduct(recipe) is not {} rule ||
             rule.Gold < 0 || rule.Required <= 0 ||
             !LevelShops.ProductionMaterial(rule.Ingredient) ||
@@ -116,11 +123,9 @@ public sealed partial class GameServer
 {
     private async Task HandleRogerProductionAsync(Stream stream, GameSession s, byte[] body)
     {
-        string reason = "请回到城镇的罗杰生产窗口。";
-        // Melvin is not included until the matching resource establishes his
-        // actual town/area and production role; no generic town bypass.
+        string reason = "请回到城镇的罗杰或梅尔文生产窗口。";
         if (s.Selected is not {} row ||
-            !RogerProduction.AtProduction(CurrentPlayer(s),s.Phase,s.PlayerDead,s.SpecialRunKind,
+            !RogerProduction.AtProduction(row,CurrentPlayer(s),s.Phase,s.PlayerDead,s.SpecialRunKind,
                 s.SpecialRunPartyId,IsAnyRaidChannel(s),s.Town,s.Area) ||
             RogerProduction.Read(body) is not {} request)
         {

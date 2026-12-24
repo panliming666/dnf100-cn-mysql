@@ -21,12 +21,21 @@ internal sealed partial record TownResume(uint Town,uint Area,int X,int Y,byte D
          PrivilegeOnly.TryGetValue((town,area),out region)) &&
         !region.Walkable.Any(b=>x>=b.X && x<=b.X+b.Width && y>=b.Y && y<=b.Y+b.Height);
 
+    // Region access is independent of a remembered street coordinate.
+    // Reuse the original region level/quest rule for NPC services.
+    internal static bool RegionAccessAllowed(CharRow row,uint town,uint area) =>
+        Regions.TryGetValue((town,area),out var rule) && row.Level>=rule.Level &&
+        CompletedRegionQuest(row,rule);
+
+    private static bool CompletedRegionQuest(CharRow row,Region rule) =>
+        rule.Quest==0 || QuestCatalog.EffectiveCompleted(row).Contains(rule.Quest);
+
     internal bool Allowed(CharRow row)
     {
         if(Dir>7 || X<=0 || Y<=0 || !Regions.TryGetValue((Town,Area),out var rule) ||
            row.Level<rule.Level || !rule.Walkable.Any(b=>X>=b.X && X<=b.X+b.Width && Y>=b.Y && Y<=b.Y+b.Height))
             return false;
-        return rule.Quest==0 || QuestCatalog.EffectiveCompleted(row).Contains(rule.Quest);
+        return CompletedRegionQuest(row,rule);
     }
 
     // FIX-0010. etc/seriaroom/seriaroomwarpinfo.etc supplies the exit for each
