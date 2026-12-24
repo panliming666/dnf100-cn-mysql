@@ -120,6 +120,19 @@ public sealed partial class GameServer {
            ? "土罐活动当前未开启，未扣材料。"
            : $"兑换未成功。请在赛丽亚房间准备{DanjinRewardName((int)CharStore.SeriaDanjinPrice(item))} ×{qty}，检查道具锁和消耗品栏空间。";
    }
+   else if (npc==2 && shop==15)
+   {
+       // 普通赛丽亚商品独立于上面的土罐活动；不将未实装的旧商品转给其他商店。
+       if (!CharStore.SeriaShopOffered(item))
+           purchaseFailure="赛丽亚 · 当前版本未开放该商品，未扣材料或金币。";
+       else if (!CharStore.SeriaShopRoom(s.Town,s.Area,s.SpecialRunKind,s.SpecialRunPartyId,IsAnyRaidChannel(s)))
+           purchaseFailure="赛丽亚 · 请在普通城镇的赛丽亚房间购买，未扣材料或金币。";
+       else
+       {
+           result=_store.BuySeriaShopItem(before,item,qty);
+           if (result==null) purchaseFailure="赛丽亚 · 请检查购买数量、未锁定材料、金币和背包空间，未扣材料或金币。";
+       }
+   }
    else if (shop==400000109)
    {
        if (Activities.Enabled(2535))

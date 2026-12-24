@@ -16,6 +16,7 @@ public sealed partial class CharStore
     private static int SplitLimit(long item) => item switch
     {
         _ when CollectBoxCN.StackOfThousand(item) => 1000,
+        _ when SeriaShopGift(item) => 1000,
         >=ElfResolveOrb.First and <=ElfResolveOrb.Last or 490710864 => ElfResolveOrb.Stack,
         10318076 or 10318078 or 10318080 or 10318082 or 10318084 or 10318086 => 1000,
         >=490009185 and <=490009187 => 10000,
