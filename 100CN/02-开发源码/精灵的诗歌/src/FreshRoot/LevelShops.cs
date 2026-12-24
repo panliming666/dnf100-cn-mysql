@@ -237,7 +237,12 @@ public sealed partial class CharStore
         var inv = GetInventory(row);
         if (inv.Any(i=>i.Count<=0) || inv.Select(i=>i.Slot).Distinct().Count()!=inv.Count) return null;
         var before = inv.Where(i=>i.ItemId==rule.Ingredient).ToArray();
+        // C21 compatibility must not spend a misplaced legacy material that
+        // native C25 would reject. Keep the old reverse legal-stack order.
+        var misplaced = before.Where(i=>!AllowedBagPosition(row,i.ItemId,i.Slot)).ToArray();
+        if (misplaced.Length!=0) inv.RemoveAll(i=>misplaced.Contains(i));
         if (!ConsumeQuestItems(row,inv,[rule.Ingredient,(int)amount,0,(int)cost],ref gold)) return null;
+        inv.AddRange(misplaced);
         var root = JsonNode.Parse(row.StateJson)!.AsObject();
         foreach (var prior in before)
             if (!inv.Any(i=>i.Slot==prior.Slot) && !ClearBagPosition(root,row,prior.Slot,false)) return null;
