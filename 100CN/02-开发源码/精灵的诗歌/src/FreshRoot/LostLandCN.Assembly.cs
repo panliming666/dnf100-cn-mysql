@@ -80,6 +80,12 @@ public sealed partial class GameServer
 {
     private async Task HandleAssemblyAsync(Stream stream,GameSession s,byte[] body)
     {
+        // Mode1 is a distinct NPC recipe request; leave all mode0 drawing paths unchanged.
+        if (body.Length==9 && body[4]==1)
+        {
+            await HandleRogerProductionAsync(stream,s,body);
+            return;
+        }
         string reason="请在原版组装窗口确认单张图纸。";
         CharStore.AssemblyReceipt? result=null;
         if(CurrentPlayer(s) && s.Selected is {} row &&

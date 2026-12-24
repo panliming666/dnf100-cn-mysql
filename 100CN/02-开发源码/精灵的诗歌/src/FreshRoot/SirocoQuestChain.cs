@@ -39,6 +39,13 @@ public static class SirocoQuestChain {
       route.Rooms.Any(r => r is {Id:70168, X:5, Y:0, Layer:false}) &&
       route.Rooms.Any(r => r is {Id:70171, X:5, Y:0, Layer:true}) =>
       route with { Boss=70171 },
+  // Ghost Train #3581: CMT 2447 enters the ending layer at (4,0).
+  // CMT 2448 removes the actual reward-bearing boss there. The opening
+  // base room must not authorize settlement; keep its actor and maze tile.
+  { Quest:3581, Dungeon:91, Boss:70077, Target:0, Maze:0 } when
+      route.Rooms.Any(r => r is {Id:70077, X:4, Y:0, Layer:false}) &&
+      route.Rooms.Any(r => r is {Id:70078, X:4, Y:0, Layer:true}) =>
+      route with { Boss=70078 },
   // Hamelin: map 3 0 76327, boss 3 0 76329. QST 3344 requires the latter.
   { Quest:3344, Dungeon:51, Target:76329 } when route.Rooms.Any(r =>
       r is {Id:76329, X:3, Y:0, Layer:false}) => route with {
