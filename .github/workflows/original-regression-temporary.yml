@@ -91,6 +91,8 @@ jobs:
         run: dotnet run --project tests/NativeAmplificationDurabilityRegression -c Release
       - name: Build native daily collection period integration
         run: dotnet build tests/NativeDailyCollectionPeriodMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
+      - name: Gitee named monster experience pure contract
+        run: dotnet run --project tests/GiteeNamedExperienceRegression -c Release
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |
