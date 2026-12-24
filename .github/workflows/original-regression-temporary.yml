@@ -81,6 +81,8 @@ jobs:
         run: dotnet run --project tests/NativeForgeDurabilityRegression -c Release
       - name: Native reinforcement durability qualification
         run: dotnet run --project tests/NativeReinforcementDurabilityRegression -c Release
+      - name: Native amplification grade qualification
+        run: dotnet run --project tests/NativeAmplificationGradeRegression -c Release
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |
