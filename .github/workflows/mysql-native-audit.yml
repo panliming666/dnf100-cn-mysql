@@ -54,6 +54,8 @@ jobs:
             tests/NativeExpertFixedCubesRegression
             tests/NativeBobiPetGrowthRegression
             tests/NativeCinematic3817LivingMySqlRegression
+            tests/NativeCharacterCreationRegression
+            100CN/发行对照
           sparse-checkout-cone-mode: true
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
@@ -124,7 +126,9 @@ jobs:
         run: dotnet build tests/NativeBobiPetGrowthRegression -c Release -m:1 /p:UseSharedCompilation=false
       - name: Build native cinematic living integration
         run: dotnet build tests/NativeCinematic3817LivingMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Execute thirty-five isolated synthetic MySQL suites
+      - name: Build native character creation integration
+        run: dotnet build tests/NativeCharacterCreationRegression -c Release -m:1 /p:UseSharedCompilation=false
+      - name: Execute thirty-six isolated synthetic MySQL suites
         shell: bash
         run: |
           set -euo pipefail
@@ -170,7 +174,7 @@ jobs:
           test "$(docker inspect --format '{{index .Config.Labels "cn100-audit"}}' "$cid")" = "$marker"
           test "$(docker port "$cid" 3306/tcp)" = '127.0.0.1:33360'
           printf "CREATE USER 'cn100_audit'@'%%' IDENTIFIED BY '%s';\n" "$pass" | sql
-          for mode in native-options-feedback trade mailbox-read-recovery gm-personal-read native-raid story-train native-pickup-cargo native-material-sort native-production native-material-move full-repair-plan native-weapon-skill gm-login-gift exile-retry-mail native-offhand-skill native-faction-question native-communicator native-forge-durability native-reinforcement-durability native-amplification-grade native-tournament-mail native-repair-tool-scene native-amplification-durability native-daily-collection-period native-hunt-count native-roger21-legal-material native-skill-master-expiry native-kiri-legal-cubes native-land-collection-eligibility native-skill-master-cascade native-land-doctor native-storm-navigation native-expert-fixed-cubes native-bobi-pet-growth native-cinematic-living; do
+          for mode in native-options-feedback trade mailbox-read-recovery gm-personal-read native-raid story-train native-pickup-cargo native-material-sort native-production native-material-move full-repair-plan native-weapon-skill gm-login-gift exile-retry-mail native-offhand-skill native-faction-question native-communicator native-forge-durability native-reinforcement-durability native-amplification-grade native-tournament-mail native-repair-tool-scene native-amplification-durability native-daily-collection-period native-hunt-count native-roger21-legal-material native-skill-master-expiry native-kiri-legal-cubes native-land-collection-eligibility native-skill-master-cascade native-land-doctor native-storm-navigation native-expert-fixed-cubes native-bobi-pet-growth native-cinematic-living native-character-creation; do
             schema="dnf100_audit_$(date -u +%Y%m%d_%H%M%S)"
             [[ "$schema" =~ ^dnf100_audit_[0-9]{8}_[0-9]{6}$ ]]
             printf "CREATE DATABASE %s CHARACTER SET utf8mb4 COLLATE utf8mb4_bin; GRANT SELECT,INSERT,UPDATE,DELETE,CREATE,ALTER,INDEX,REFERENCES ON %s.* TO 'cn100_audit'@'%%';\n" "$schema" "$schema" | sql
@@ -241,6 +245,8 @@ jobs:
               CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeBobiPetGrowthRegression -c Release --no-build -- --mysql
             elif [[ "$mode" == native-cinematic-living ]]; then
               CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeCinematic3817LivingMySqlRegression -c Release --no-build
+            elif [[ "$mode" == native-character-creation ]]; then
+              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeCharacterCreationRegression -c Release --no-build -- --mysql
             else
               CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/FullFeatureRegression -c Release --no-build -- "--$mode"
             fi
