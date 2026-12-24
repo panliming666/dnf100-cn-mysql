@@ -177,7 +177,15 @@ try
 
     // Explicit cap: fill one stack, retain the real remainder.
     Replace(r=>r["inventory"]=new JsonArray(new JsonArray(121,item,cap-2),new JsonArray(122,item,5)));
-    s.AcceptedQuests.Clear();Send(0,3);rows=Material(s.Selected!,item);
+    // ApplyTicketRow reloads session acceptance from the authoritative persisted row.
+    // Exercise a truly quest-free role, not just an emptied session cache.
+    s.Selected=store.SetAcceptedQuests(s.Selected!.AccountId,s.Selected.Id,Array.Empty<uint>())
+        ??throw new InvalidOperationException("Synthetic acceptance reset rejected.");
+    s.Roster=store.ListCharacters(a.AccountId);
+    s.AcceptedQuests.Clear();
+    if(CharStore.GetAcceptedQuests(s.Selected).Count!=0)
+        throw new InvalidOperationException("Synthetic role still has persisted active quests.");
+    Send(0,3);rows=Material(s.Selected!,item);
     Check(Succeeded(Frames())&&rows.Length==2&&rows[0].Count==cap&&rows[1].Count==3&&rows.Sum(x=>x.Count)==cap+3&&
         !Quest561(Frames()),"partial merge uses real stack capacity and retains remainder without inventing quests");
     Check(Material(Open().FindCharacter(a.Id)!,item).SequenceEqual(rows),"partial real stack quantities survive MySQL reopening");
