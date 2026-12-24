@@ -101,7 +101,7 @@ internal sealed class RemoteGmWebHost : IDisposable
                 }
                 if (request.Method == "GET" && request.Path == "/api/session") {
                     await JsonReply(tls, session == null ? 401 : 200, session == null ? new { ok = false } :
-                        (object)new { ok = true, username = session.Operator, csrf = session.Csrf }, "", deadline.Token); return;
+                        (object)new { ok = true, username = session.Operator, csrf = session.Csrf, giftCampaignsEnabled = GmGiftManagementWire.Enabled(config) }, "", deadline.Token); return;
                 }
                 if (request.Method != "POST" || !SameOrigin(request)) {
                     await JsonReply(tls, 403, new { ok = false, error = "请求来源无效。" }, "", deadline.Token); return;
@@ -125,7 +125,7 @@ internal sealed class RemoteGmWebHost : IDisposable
                     session = new(user, Convert.ToHexString(RandomNumberGenerator.GetBytes(32)), now.AddHours(2));
                     sessions[cookie] = session;
                     log.Write("GM web login operator=" + user);
-                    await JsonReply(tls, 200, new { ok = true, username = user, csrf = session.Csrf },
+                    await JsonReply(tls, 200, new { ok = true, username = user, csrf = session.Csrf, giftCampaignsEnabled = GmGiftManagementWire.Enabled(config) },
                         "Set-Cookie: CN100GM=" + cookie + "; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=7200\r\n", deadline.Token); return;
                 }
                 if (session == null) { await JsonReply(tls, 401, new { ok = false, error = "请先登录管理账号。" }, "", deadline.Token); return; }
