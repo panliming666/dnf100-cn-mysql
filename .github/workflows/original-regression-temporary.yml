@@ -23,6 +23,7 @@ jobs:
             100CN/02-开发源码/MOD管理核心/PVF合并
             100CN/02-开发源码/RemoteTransport
             tests
+            100CN/发行对照
           sparse-checkout-cone-mode: true
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
@@ -115,6 +116,8 @@ jobs:
         run: dotnet run --project tests/NativeBobiPetGrowthRegression -c Release
       - name: Build native cinematic living integration
         run: dotnet build tests/NativeCinematic3817LivingMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
+      - name: Native character creation pure regression
+        run: dotnet run --project tests/NativeCharacterCreationRegression -c Release
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |
