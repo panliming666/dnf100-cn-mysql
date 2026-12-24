@@ -270,7 +270,8 @@ public sealed partial class CharStore {
     int actor=ActorSlotForEquipSlot(slot);
     int typeIndex=slot==24?0:actor-(actor>24?13:12);
     bool high=level>=96;
-    int costIndex=high?level-96:(RepairCatalog.Rule((int)targetItem)?.Grade??-1);
+    // Accessories may have a native EQU grade without a repair row.
+    int costIndex=high?level-96:(RepairCatalog.Rule((int)targetItem)?.Grade??WeaponCraftCN.UpgradeGrade(targetItem));
     var costs=high?cfg.Cost100:cfg.Cost;
     if(costIndex<0 || costIndex>=costs.Length || typeIndex<0 ||
        typeIndex>=cfg.Type.Length || rarity is <0 or >=8)return null;
