@@ -20,7 +20,7 @@ const snapshots={
   202:{bag:[],worn:[],personal:[],size:8,shared:[],capacity:8}
 };
 const career={jobs:[{id:0,name:"测试职业",branches:[{id:1,name:"测试分支",stages:[{id:0,name:"未觉醒"}]}]}],job:0,grow:1,level:100,sp:10,tp:0,tpBonus:0,skills:[]};
-let mode="normal",cargoRequests=[],unexpected=[],heldResolve,heldStart,roleRows=roles,requests=[],writes=[];
+let mode="normal",cargoRequests=[],unexpected=[],heldResolve,heldStart,roleRows=roles,requests=[],writes=[],inboxRequests=[];
 let checks=0;
 function check(condition,label){assert.ok(condition,label);checks++;console.log("PASS "+label);}
 const dom=new JSDOM(fs.readFileSync(path.join(assets,"index.html"),"utf8"),{url:"https://gm.test/",runScripts:"outside-only"});
@@ -50,6 +50,21 @@ win.fetch=async (url,options)=>{
     const body=JSON.parse(options.body),p=body.payload;
     requests.push(body);
     if(body.requestId){writes.push(body);return reply({ok:true,data:{message:"synthetic receipt"}});}
+    if(body.operation==="inbox"){
+      inboxRequests.push(body);
+      if(mode==="hold-inbox"){heldStart();await new Promise(resolve=>{heldResolve=resolve;});}
+      if(mode==="expired-inbox")return reply({ok:false,error:"邮箱会话失效"},401);
+      const target=roleRows.find(r=>r.characterId===p.characterId),first=p.characterId===101;
+      const mail=(mailId,title,sender,extra={})=>({mailId,title,sender,body:"hidden-body <script>bad()</script>",
+        gold:0,cera:0,read:false,claimed:false,expired:false,createdAt:1700000000,expiresAt:1800000000,items:[],...extra});
+      const mails=first?[mail(9007199254740992,"标题<img src=x onerror=bad()>","甲<svg onload=bad()>",{items:[{itemId:3300,count:24,claimed:false}]}),
+        mail(201,"第二封","乙",{read:true,claimed:true,expired:true,gold:5,cera:3,items:[{itemId:3221,count:1,claimed:true}]}),
+        ...Array.from({length:198},(_,i)=>mail(200-i,"普通记录 "+i,"合成发件人",{read:true,claimed:true}))]:[];
+      const result={characterId:p.characterId,accountId:mode==="wrong-inbox-owner"?"wrong-owner":target?.accountId,
+        name:target?.name,level:target?.level,inbox:{characterId:p.characterId,total:first?203:0,unread:first?3:0,mails}};
+      if(mode==="malformed-inbox")result.inbox.mails=[];
+      return reply({ok:true,data:result});
+    }
     if(body.operation==="gm-panel"&&p.panel==="cargo"){
       cargoRequests.push(body);
       if(mode==="hold"){heldStart();await new Promise(resolve=>{heldResolve=resolve;});}
@@ -173,6 +188,48 @@ async function main(){
   check(byId("review").open,"second synthetic review exists before invalidation");
   evaluate("showSession(null)");await new Promise(resolve=>setImmediate(resolve));
   check(!byId("review").open&&writes.length===1&&evaluate("selected===null&&careerView===null&&taskView===null"),"session invalidation cancels open review and old tokens without sending");
+  // New existing-button projection tests begin with a fresh synthetic session.
+  mode="normal";byId("login-form").elements.username.value="test-admin";byId("login-form").elements.password.value="synthetic-password";
+  byId("login-form").dispatchEvent(new win.Event("submit",{bubbles:true,cancelable:true}));await waitIdle();
+  check(inboxRequests.length===0&&byId("inbox-details").hidden,"initial/new session makes no hidden inbox call");
+  clickRole("测试甲");await waitIdle();
+  check(inboxRequests.length===0,"explicit selection does not automatically query inbox");
+  byId("inbox").click();await waitIdle();
+  const mailRows=()=>Array.from(byId("inbox-rows").querySelectorAll("tr"));
+  check(inboxRequests.length===1&&inboxRequests[0].operation==="inbox"&&inboxRequests[0].payload.characterId===101&&
+      inboxRequests[0].payload.accountId==="synthetic-a"&&!inboxRequests[0].requestId,
+      "existing explicit button uses the exact existing authenticated inbox command");
+  check(mailRows().length===200&&byId("inbox-count").textContent.includes("203 封")&&byId("inbox-count").textContent.includes("最多200")&&
+      byId("inbox-count").textContent.includes("不是完整历史"),"recent200 table clearly distinguishes total 203 and no history pagination");
+  check(byId("inbox-status").textContent.includes("synthetic-a")&&byId("inbox-status").textContent.includes("#101"),"mail snapshot identifies exact role and account");
+  check(mailRows()[0].textContent.includes("标题<img src=x onerror=bad()>")&&mailRows()[0].textContent.includes("#3300 × 24")&&
+      !byId("inbox-details").querySelector("img,svg,script")&&!byId("inbox-details").textContent.includes("hidden-body"),
+      "sender/title/attachment text is safe DOM and body not newly shown");
+  check(mailRows()[0].textContent.includes("编号无法精确显示")&&!mailRows()[0].textContent.includes("9007199254740992"),"unsafe JSON integer never masquerades as exact mail identifier");
+  function queryMail(v){byId("inbox-query").value=v;byId("inbox-query").dispatchEvent(new win.Event("input"));}
+  function mailState(v){byId("inbox-state").value=v;byId("inbox-state").dispatchEvent(new win.Event("change"));}
+  const mailRequests=requests.length;
+  queryMail("#201");check(mailRows().length===1&&mailRows()[0].textContent.includes("已过期")&&mailRows()[0].textContent.includes("#3221 × 1"),"exact safe ID filter displays existing status and attachment flags");
+  queryMail("#9007199254740992");check(mailRows().length===0&&!byId("inbox-empty").hidden,"rounded unsafe identifier is not searchable as exact id");
+  queryMail("");mailState("unread");check(mailRows().length===1&&mailRows()[0].textContent.includes("未读"),"unread filter uses actual read and expiry flags");
+  byId("inbox-filter-reset").click();check(mailRows().length===200&&requests.length===mailRequests&&writes.length===1,"all local mailbox filters cause zero API requests or new writes");
+  clickRole("测试乙");await waitIdle();
+  check(mailRows().length===0&&byId("inbox-details").hidden,"switching role clears older inbox snapshot");
+  byId("inbox").click();await waitIdle();
+  check(mailRows().length===0&&!byId("inbox-details").hidden&&!byId("inbox-empty").hidden&&byId("inbox-status").textContent.includes("synthetic-b"),"zero mail result belongs to new selected account");
+  mode="wrong-inbox-owner";byId("inbox").click();await waitIdle();
+  check(mailRows().length===0&&byId("inbox-details").hidden&&byId("inbox-status").textContent.includes("失败"),"mismatched account response is refused");
+  clickRole("测试甲");await waitIdle();mode="malformed-inbox";byId("inbox").click();await waitIdle();
+  check(mailRows().length===0&&byId("inbox-details").hidden,"incomplete recent-page result is never falsely shown as empty");
+  mode="hold-inbox";const inboxStarted=new Promise(resolve=>{heldStart=resolve;});
+  byId("inbox").click();await inboxStarted;
+  evaluate("setSelected(people.find(r=>r.characterId===202))");
+  heldResolve();await waitIdle();mode="normal";
+  check(mailRows().length===0&&byId("inbox-details").hidden,"delayed inbox response cannot repaint another selected role");
+  byId("inbox").click();await waitIdle();mode="expired-inbox";byId("inbox").click();await waitIdle();
+  check(!byId("login").hidden&&mailRows().length===0&&byId("inbox-details").hidden&&!byId("inbox-status").textContent.includes("synthetic-b"),"mailbox session expiration clears old rows and owner");
+  check(inboxRequests.every(r=>!r.requestId&&Object.keys(r.payload).sort().join(",")==="accountId,characterId")&&
+      writes.length===1&&unexpected.length===0,"new inbox table never requests a cursor, changes mail, or widens operation set");
   console.log("GM_INVENTORY_DOM_PASS "+checks+" assertions");
 }
 main().catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>win.close());

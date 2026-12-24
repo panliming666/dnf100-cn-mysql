@@ -35,12 +35,16 @@ public sealed partial class GameServer
             }
         }
         bool inProgress = state.Open && clearedPrefix < order.Length;
-        bool dailyExhausted = !inProgress && state.Daily >= SiroccoChallengeDungeons.DailyEntryCap;
-        byte step = dailyExhausted ? (byte)order.Length : (byte)clearedPrefix;
-        uint mask = dailyExhausted ? ((1u << order.Length) - 1u) : clearedMask;
+        bool clockBlocked = !inProgress && state.FutureAnchor;
+        bool dailyExhausted = !inProgress && (clockBlocked || state.Daily >= SiroccoChallengeDungeons.DailyEntryCap);
+        // Preserve the actual sequence/mask on rollback. The existing
+        // exhausted flag and counter fields communicate no new entry.
+        bool normalExhausted = dailyExhausted && !clockBlocked;
+        byte step = normalExhausted ? (byte)order.Length : (byte)clearedPrefix;
+        uint mask = normalExhausted ? ((1u << order.Length) - 1u) : clearedMask;
         int ip = inProgress ? 1 : 0;
-        byte dailyClearRemaining = (byte)Math.Clamp(SiroccoChallengeDungeons.DailyEntryCap - state.Daily + ip, 0, SiroccoChallengeDungeons.DailyEntryCap);
-        ushort weeklyUsedDisplay = (ushort)Math.Clamp(state.Weekly - ip, 0, SiroccoChallengeDungeons.WeeklyEntryCap);
+        byte dailyClearRemaining = clockBlocked ? (byte)0 : (byte)Math.Clamp(SiroccoChallengeDungeons.DailyEntryCap - state.Daily + ip, 0, SiroccoChallengeDungeons.DailyEntryCap);
+        ushort weeklyUsedDisplay = clockBlocked ? (ushort)SiroccoChallengeDungeons.WeeklyEntryCap : (ushort)Math.Clamp(state.Weekly - ip, 0, SiroccoChallengeDungeons.WeeklyEntryCap);
         byte completedFlag = (byte)(dailyExhausted ? 1 : 0);
 
         var body = new byte[17];
