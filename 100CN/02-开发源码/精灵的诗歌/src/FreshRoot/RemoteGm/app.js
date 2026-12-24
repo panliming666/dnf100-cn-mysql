@@ -14,6 +14,7 @@ function currentTarget(stamp){return !!csrf&&stamp.session===sessionEpoch&&stamp
 function resetRoleViews(){
   selectionEpoch++;
   if(typeof clearInventory==="function")clearInventory();
+  if(typeof clearInbox==="function")clearInbox();
   if(typeof clearCareerView==="function")clearCareerView();
   if(typeof clearTaskView==="function")clearTaskView(true);
   el("adjust-form").reset();el("mail-form").reset();el("native-form").reset();el("ticket-count").value="1";
@@ -75,6 +76,7 @@ function roleList(){
 }
 async function loadRole(){
   if(typeof clearInventory==="function")clearInventory();
+  if(typeof clearInbox==="function")clearInbox();
   el("balances").replaceChildren();el("role-name").textContent=selected?.name||"选择一个角色";el("role-detail").textContent=selected?selected.accountId+" · 角色 #"+selected.characterId+" · Lv."+selected.level:"选择后查看余额、疲劳与在线状态。";
   el("online").textContent=selected?(selected.online?"在线":"离线"):"";el("online").classList.toggle("live",!!selected?.online);
   if(!selected)return;
@@ -130,7 +132,7 @@ el("adjust-form").onsubmit=event=>{event.preventDefault();try{const form=new For
 el("mail-form").onsubmit=event=>{event.preventDefault();try{const form=new FormData(event.target);void review("mail",{...rolePayload(),itemId:Number(form.get("itemId")),count:Number(form.get("count")),text:form.get("text")});}catch(error){notify(error.message,true);}};
 el("account-form").onsubmit=event=>{event.preventDefault();const form=new FormData(event.target);void review("create-account",{account:form.get("account"),password:form.get("password")});};
 el("accounts").onclick=()=>run(async()=>print(await command("accounts")));
-el("inbox").onclick=()=>run(async()=>print(await command("inbox",rolePayload())));
+el("inbox").onclick=()=>run(loadInbox);
 el("item-options").onclick=()=>run(async()=>{const itemId=Number(new FormData(el("mail-form")).get("itemId"));if(!Number.isSafeInteger(itemId)||itemId<1)throw new Error("请先填写物品编号。");print(await command("item-options",{itemId}));});
 el("send-ticket").onclick=()=>{try{const payload=rolePayload(),itemId=Number(el("ticket-kind").value),count=Number(el("ticket-count").value),ticket=ticketCatalog.find(x=>x.itemId===itemId);if(!ticket)throw new Error("任务完成券目录还未加载。");if(!Number.isSafeInteger(count)||count<1||count>99)throw new Error("数量范围为 1 至 99。");void review("quest-ticket-send",{...payload,itemId,count,text:ticket.name});}catch(error){notify(error.message,true);}};
 el("reset-counts").onclick=()=>{try{const payload=rolePayload();if(selected?.online)throw new Error("请先退到选角界面。");void review("gm-count-reset",payload);}catch(error){notify(error.message,true);}};

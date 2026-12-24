@@ -9,7 +9,10 @@ public sealed partial class CharStore
 {
     // The paid flag also covers a disconnect before the first boss. A
     // completed ninth dungeon clears the flag, never the daily/weekly debit.
-    public sealed record SiroccoChallengeState(int Daily,int Weekly,uint[] Cleared,bool Open=false);
+    public sealed record SiroccoChallengeState(int Daily,int Weekly,uint[] Cleared,bool Open=false)
+    {
+        public bool FutureAnchor { get; init; }
+    }
 
     private static uint[] ReadCleared(JsonObject root)
     {
@@ -32,6 +35,15 @@ public sealed partial class CharStore
         int daily = ReadCount(root, "sirocochallenge_daily");
         int weekly = ReadCount(root, "sirocochallenge_weekly");
         uint[] cleared = ReadCleared(root);
+        bool PaidOpen()=>daily>0 && weekly>0 &&
+            (cleared.Length>0 || root["sirocochallenge_open"]?.GetValue<bool>()==true);
+        if (string.CompareOrdinal(prevDay,day)>0 || string.CompareOrdinal(prevWeek,week)>0)
+        {
+            // Never replace a future paid period with an older empty one.
+            // An existing paid sequence still uses its exact saved clear mask.
+            counts=new SiroccoChallengeState(daily,weekly,cleared,PaidOpen()){FutureAnchor=true};
+            return state;
+        }
         bool changed = false;
         if (!string.Equals(prevDay, day, StringComparison.Ordinal))
         {
@@ -41,8 +53,7 @@ public sealed partial class CharStore
         {
             weekly = 0; cleared = Array.Empty<uint>(); changed = true;
         }
-        bool open = !changed && daily>0 && weekly>0 &&
-            (cleared.Length>0 || root["sirocochallenge_open"]?.GetValue<bool>()==true);
+        bool open = !changed && PaidOpen();
         counts = new SiroccoChallengeState(daily, weekly, cleared,open);
         if (!changed) return state;
         root.Remove("sirocochallenge_open");
@@ -60,6 +71,21 @@ public sealed partial class CharStore
         return counts;
     }
 
+    internal static bool NewSiroccoChallengeAllowed(SiroccoChallengeState counts,Func<int> fatigue,int cost) =>
+        !counts.Open && !counts.FutureAnchor &&
+        counts.Daily<SiroccoChallengeDungeons.DailyEntryCap &&
+        counts.Weekly<SiroccoChallengeDungeons.WeeklyEntryCap && fatigue()>=cost;
+
+    internal static bool SiroccoChallengeAccountSlotAvailable(SiroccoChallengeState counts,
+        IEnumerable<SiroccoChallengeState> others) =>
+        counts.Weekly>0 || others.Count(c=>c.Weekly>0)<3;
+
+    // N706 represents the original used-count fields, not actual clear flags.
+    internal static (int Daily,int Weekly) SiroccoChallengeWeeklyDisplay(SiroccoChallengeState counts) =>
+        counts.FutureAnchor && !counts.Open
+            ? (SiroccoChallengeDungeons.DailyEntryCap,SiroccoChallengeDungeons.WeeklyEntryCap)
+            : (counts.Daily,counts.Weekly);
+
     // All local characters share the account lock. Count each different
     // character only on its first successful admission in this Thursday week.
     public CharRow TryStartSiroccoChallengeRun(CharRow expected, DateTimeOffset now, out bool granted)
@@ -71,11 +97,11 @@ public sealed partial class CharStore
             if (!_file.Characters.Contains(expected)) return null;
             string state=NormalizeSiroccoChallengeState(expected.StateJson,now,out var counts);
             if (counts.Open) { granted=true; return expected; }
-            if (counts.Daily>=SiroccoChallengeDungeons.DailyEntryCap ||
-                counts.Weekly>=SiroccoChallengeDungeons.WeeklyEntryCap ||
-                GetFatigueAt(expected,now)<GmPanelRates.Cost(SiroccoChallengeDungeons.FatigueCost)) return expected;
-            if (counts.Weekly==0 && _file.Characters.Count(c=>c.AccountId==expected.AccountId &&
-                c.Id!=expected.Id && GetSiroccoChallengeState(c,now).Weekly>0)>=3) return expected;
+            if (!NewSiroccoChallengeAllowed(counts,()=>GetFatigueAt(expected,now),
+                GmPanelRates.Cost(SiroccoChallengeDungeons.FatigueCost))) return expected;
+            if (!SiroccoChallengeAccountSlotAvailable(counts,_file.Characters
+                .Where(c=>c.AccountId==expected.AccountId && c.Id!=expected.Id)
+                .Select(c=>GetSiroccoChallengeState(c,now)))) return expected;
             var root=JsonNode.Parse(state)!.AsObject();
             root["sirocochallenge_daily"]=counts.Daily+1;
             root["sirocochallenge_weekly"]=counts.Weekly+1;

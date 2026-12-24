@@ -63,6 +63,8 @@ jobs:
         run: dotnet run --project tests/DaybreakClockRegression/DaybreakClockRegression.csproj -c Release
       - name: Raid song weekly clock rollback protection
         run: dotnet run --project tests/RaidSongClockRegression/RaidSongClockRegression.csproj -c Release
+      - name: Sirocco Challenge clock rollback protection
+        run: dotnet run --project tests/SiroccoChallengeClockRegression/SiroccoChallengeClockRegression.csproj -c Release
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |
