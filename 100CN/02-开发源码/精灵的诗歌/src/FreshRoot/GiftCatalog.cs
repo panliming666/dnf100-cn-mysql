@@ -31,6 +31,13 @@ public static partial class GiftCatalog
         return result;
     }
     internal const long PureBloodAura=401590142;
+    // The frozen client [charm] definitions are independent bag equipment.
+    // Match the exact native entries, not a numeric range or added MOD kind.
+    internal static bool IsNativeCharm(long id) =>
+        (id is 400360007 or 400360011 or 400360012 or 400360018 or 400360019 or
+            400360020 or 400360021 or 400360022 or 400360023 or 400360024 or
+            400360025 or 400360026 or 400360027) &&
+        Kinds.Value.TryGetValue(id,out var kind) && kind=="[charm]";
     public static bool IsTitle(long id) => Kinds.Value.TryGetValue(id, out var kind) && kind == "[title name]";
     public static bool IsCreature(long id) => PetProgress.Known(id) || (Kinds.Value.TryGetValue(id, out var kind) && kind.Contains("creature"));
     public static int AvatarSlot(long id)

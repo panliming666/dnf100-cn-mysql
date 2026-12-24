@@ -1788,7 +1788,7 @@ public sealed partial class CharStore
         if (itemId is >=490009250 and <=490009254 or 490009487 or 490009751 or 490009758) return (121,176);
         if (itemId is 490009248 or 490009249 or >=490009736 and <=490009750 or >=490009752 and <=490009757 or
             >=490009759 and <=490009805) return (65,120);
-        if (itemId==400390008) return (9,64);
+        if (itemId==400390008 || GiftCatalog.IsNativeCharm(itemId)) return (9,64);
         if (itemId==GuildCN.Coin) return (177,232);
         if (itemId is 10154434 or 10154436) return (233,288);
         if (GuildCN.Box(itemId) || itemId is GuildCN.Potion or 490001533 or 490001534 or 490016162 or 490016163 or >=10161078 and <=10161083) return (65,120);

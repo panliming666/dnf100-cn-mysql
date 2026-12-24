@@ -131,6 +131,15 @@ public sealed partial class CharStore
     internal CharRow? CommitBagMove(CharRow expected,
         List<(int Slot,long ItemId,long Count)> inventory, int first, int second, bool moveEquipment, bool stacking)
     {
+        var state = PlanBagMove(expected,inventory,first,second,moveEquipment,stacking);
+        return state==null ? null : CommitCharacterState(expected,state);
+    }
+
+    // Pure planning of the exact same revision; the caller still owns the
+    // original atomic character commit and all native C19 position checks.
+    internal static string? PlanBagMove(CharRow expected,
+        List<(int Slot,long ItemId,long Count)> inventory, int first, int second, bool moveEquipment, bool stacking)
+    {
         var previous = GetInventory(expected);
         if (first == second || LockedInBag(expected, first) || LockedInBag(expected, second) ||
             inventory.Select(i => i.Slot).Distinct().Count() != inventory.Count ||
@@ -163,6 +172,6 @@ public sealed partial class CharStore
             if (!TransferEquipmentRecords(root, expected, first, second)) return null;
             state = SkillSwitchCN.Move(root.ToJsonString(),0,first,0,second);
         }
-        return CommitCharacterState(expected, state);
+        return state;
     }
 }
