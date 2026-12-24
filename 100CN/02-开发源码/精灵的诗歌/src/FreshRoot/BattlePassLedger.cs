@@ -44,6 +44,7 @@ public sealed partial class CharStore
     private CharRow? CommitStagedPass(string account,BattlePassState pass,BattlePassState? old,
         Func<CharRow?> commit)
     {
+        if(!GameServer.BattlePassPeriodAllowed(pass))return commit();
         pass.Revision++;
         _file.BattlePass[account]=pass;
         CharRow? result=null;
@@ -75,7 +76,7 @@ public sealed partial class CharStore
             var pass=old==null ? new BattlePassState { AccountId=account } : CopyPass(old);
             if (pass.AccountId!=account || pass.Revision==long.MaxValue ||
                 pass.Claimed is not {Length:28} || pass.Daily==null || pass.Weekly==null ||
-                pass.Seasonal==null) return commit();
+                pass.Seasonal==null || !GameServer.BattlePassPeriodAllowed(pass)) return commit();
             if (raidEntry>0)
             {
                 pass.ReservedRaid??=new();
@@ -97,7 +98,8 @@ public sealed partial class GameServer
 {
     internal static bool ApplyCommittedPassFact(CharStore.BattlePassState pass,int type,int count,int param)
     {
-        if (pass.Claimed is not {Length:28} || pass.Daily==null || pass.Weekly==null || pass.Seasonal==null)
+        if (pass.Claimed is not {Length:28} || pass.Daily==null || pass.Weekly==null || pass.Seasonal==null ||
+            !BattlePassPeriodAllowed(pass))
             return false;
         bool refreshed=BattlePassRefresh(pass);
         return BattlePassApplyFact(pass,type,count,param) || refreshed;
@@ -119,7 +121,7 @@ public sealed partial class GameServer
         if (s.BattlePassView is {} shown && shown.Character==row.Id && shown.Day==day &&
             shown.Revision==_store.PassRevision(row.AccountId)) return;
         var pass=_store.GetBattlePass(row.AccountId);
-        if (pass.Claimed is not {Length:28} || pass.AccountId!=row.AccountId) return;
+        if (pass.Claimed is not {Length:28} || pass.AccountId!=row.AccountId || !BattlePassPeriodAllowed(pass,day)) return;
         bool refreshed=BattlePassRefresh(pass);
         if (pass.Daily.Count!=6 || pass.Weekly.Count!=6 || pass.Seasonal.Count!=32) return;
         if (refreshed && !SaveBattlePass(s,pass)) return;

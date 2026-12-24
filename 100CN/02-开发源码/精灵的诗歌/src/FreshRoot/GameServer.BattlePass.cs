@@ -21,7 +21,7 @@ public sealed partial class GameServer
     internal static bool PlanBattlePassPurchase(CharStore.BattlePassState state,bool deluxe)
     {
         long today=BattlePassDayNow();
-        if(state.Day>today || state.LastLoginDay>today || state.Revision==long.MaxValue ||
+        if(!BattlePassPeriodAllowed(state,today) || state.Revision==long.MaxValue ||
             state.Level is <1 or >100 || state.Experience<0 || state.Claimed is not {Length:28})return false;
         BattlePassRefresh(state);
         return state.Daily.Count==6 && state.Weekly.Count==6 && state.Seasonal.Count==32 && ActivateBattlePass(state,deluxe);
@@ -58,6 +58,15 @@ public sealed partial class GameServer
     private static long BattlePassDay(long unixSeconds) => (unixSeconds + 7200) / 86400;
     private static long BattlePassDayNow() => BattlePassDay(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
     private static long BattlePassWeek(long day) => day - day%7;
+
+    // Refresh returns false both for a valid unchanged period and for a clock
+    // rollback. Check the existing future-day rejection separately before any
+    // mission, reward, contract, progress or receipt can be modified.
+    internal static bool BattlePassPeriodAllowed(CharStore.BattlePassState state,long? day=null)
+    {
+        long today=day??BattlePassDayNow();
+        return state.Day<=today && state.LastLoginDay<=today;
+    }
 
     // ---- 包体 ----
 
@@ -130,7 +139,7 @@ public sealed partial class GameServer
             new TownResume(s.Town,s.Area,s.X,s.Y,s.Dir).Allowed(row);
         if (!guild && !tavern) return;
         var pass=_store.GetBattlePass(s.Account);
-        if (pass.Claimed is not {Length:28} || pass.AccountId!=s.Account) return;
+        if (pass.Claimed is not {Length:28} || pass.AccountId!=s.Account || !BattlePassPeriodAllowed(pass)) return;
         BattlePassRefresh(pass);
         if (pass.Day!=BattlePassDayNow() || !pass.Daily.Any(m=>m.Id==19 && !m.Claimed && !m.Ready) ||
             !BattlePassApplyFact(pass,10,1,8) || !BattlePassOpen() || !CurrentPlayer(s) || s.Selected!=row) return;
@@ -156,7 +165,7 @@ public sealed partial class GameServer
     {
         var cat=BattlePassCatalog.Value;
         long day=BattlePassDayNow();
-        if (day<st.Day || day<st.LastLoginDay) return false;
+        if (!BattlePassPeriodAllowed(st,day)) return false;
         long week=BattlePassWeek(day);
         bool changed=false;
         if (st.AnchorDay<0)
@@ -251,6 +260,7 @@ public sealed partial class GameServer
         if (!CurrentPlayer(s)||!BattlePassOpen()) return;
         var st = _store.GetBattlePass(s.Account);
         if(st.Claimed is not {Length:28}) { _log.Write("battlepass-claim-bitmap-invalid"); return; }
+        if (!BattlePassPeriodAllowed(st)) return;
         BattlePassRefresh(st);
         bool recovered=RecoverBattlePassContract(s,st);
         if(!SaveBattlePass(s,st))return;
@@ -323,6 +333,8 @@ public sealed partial class GameServer
         _log.Write($"DIAG battlepass-mission1767 account={s.Account} mode={mode} id={missionId} a={fieldA} b={fieldB} tailZero={tailZero} prefix={Convert.ToHexString(body.AsSpan(0, 13))}");
         if (!tailZero) { await RefuseMission("任务信息已变化，请重新打开探险记"); return; }
         var st = _store.GetBattlePass(s.Account);
+        if (!BattlePassPeriodAllowed(st))
+        { await RefuseMission("当前日期早于已保存记录，请校准服务端时间后重试"); return; }
         bool refreshed = BattlePassRefresh(st);
         if (mode == 0)
         {
@@ -430,6 +442,8 @@ public sealed partial class GameServer
         var st=_store.GetBattlePass(before.AccountId);
         if (st.Claimed is not {Length:28} || st.Level is <1 or >100)
         { await Reject("领取记录异常，请重新登录后再试",false); return; }
+        if (!BattlePassPeriodAllowed(st))
+        { await Reject("当前日期早于已保存记录，请校准服务端时间后重试",false); return; }
         BattlePassRefresh(st);
         var rewards=new List<(int Item,int Count)>();
         if (mode==2)
@@ -531,6 +545,7 @@ public sealed partial class GameServer
     {
         if (!CurrentPlayer(s)||!BattlePassOpen()||count<=0) return;
         var st = _store.GetBattlePass(s.Account);
+        if (!BattlePassPeriodAllowed(st)) return;
         BattlePassRefresh(st);
         if (!BattlePassApplyFact(st, type, count, param)) return;
         if(!SaveBattlePass(s,st))return;
@@ -544,7 +559,9 @@ public sealed partial class GameServer
         var cat=BattlePassCatalog.Value;if(item.ItemId!=cat.Certificate&&item.ItemId!=cat.Package)return false;
         bool valid=CurrentPlayer(s)&&s.Phase=="Town"&&BattlePassOpen()&&body[2]==0&&BitConverter.ToUInt32(body,3)==0&&BitConverter.ToUInt32(body,11)==0&&BitConverter.ToUInt32(body,15)==0;
         if(!valid){await SendTicket507FailAsync(stream,s,slot,44);return true;}
-        var st=_store.GetBattlePass(s.Account);BattlePassRefresh(st);
+        var st=_store.GetBattlePass(s.Account);
+        if(!BattlePassPeriodAllowed(st)){await SendTicket507FailAsync(stream,s,slot,44);return true;}
+        BattlePassRefresh(st);
         bool deluxe=item.ItemId==cat.Package;
         if(!ActivateBattlePass(st,deluxe)){await SendTicket507FailAsync(stream,s,slot,44);return true;}
         if(!SaveBattlePass(s,st,consumeSlot:slot)){await SendTicket507FailAsync(stream,s,slot,44);return true;}

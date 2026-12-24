@@ -59,7 +59,7 @@ public sealed partial class CharStore
         out int blockedItem,int consumeSlot=-1,int ceraCost=0){
         blockedItem=0;
         if (expected==null || state.AccountId!=expected.AccountId || state.Level is <1 or >100 ||
-            state.Experience<0 || state.Claimed is not {Length:28} || ceraCost<0 ||
+            state.Experience<0 || state.Claimed is not {Length:28} || !GameServer.BattlePassPeriodAllowed(state) || ceraCost<0 ||
             GetCera(expected)<ceraCost || state.Revision==long.MaxValue) return null;
         var next=expected;
         if (consumeSlot>=0 || grants is {Count:>0})
