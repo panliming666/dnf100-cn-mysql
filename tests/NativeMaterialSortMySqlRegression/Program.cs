@@ -134,7 +134,7 @@ try
     void Send(byte list,byte category,byte order=0)
     {
         ((MemoryStream)s.Stream!).SetLength(0);
-        try{((Task)dispatch.Invoke(game,[s.Stream,s,"synthetic-material-sort",20,Sort(list,category,order),null,null])!).GetAwaiter().GetResult();}
+        try{((Task)dispatch.Invoke(game,[s.Stream,s,"synthetic-material-sort",(ushort)20,Sort(list,category,order),null,null])!).GetAwaiter().GetResult();}
         catch(TargetInvocationException e)when(e.InnerException!=null){ExceptionDispatchInfo.Capture(e.InnerException).Throw();throw;}
     }
     List<(byte Class,ushort Op,byte[] Body)> Frames()
