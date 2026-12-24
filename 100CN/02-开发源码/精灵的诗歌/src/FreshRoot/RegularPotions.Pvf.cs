@@ -24,7 +24,10 @@ internal static partial class RegularPotions
     internal static bool RequiresSeparateAction(long item) =>
         // Riding and dungeon restrictions belong to the land handler.
         // The ten red crystals are the shop price, not a second cost on use.
-        item is 2600010 or 2600014 or 2600017 or 2600025 or 2600026 or 10092741 or 10092764 ||
+        // CN100 2021-10-13 STK: [stackable type] [teleport potion] 0.
+        // These require destination selection; never remove them through generic C44.
+        item is 2600010 or 2600014 or 2600017 or 2600025 or 2600026 or 10092741 or 10092764 or
+            490701707 or 2749064 or 2680443 or 2680728 or 2680784 ||
         SpecialSupplies.Contains(item);
     internal static readonly System.Collections.Generic.Dictionary<long, Potion> Items = new()
     {
