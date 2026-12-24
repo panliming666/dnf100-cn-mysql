@@ -83,6 +83,8 @@ jobs:
         run: dotnet run --project tests/NativeReinforcementDurabilityRegression -c Release
       - name: Native amplification grade qualification
         run: dotnet run --project tests/NativeAmplificationGradeRegression -c Release
+      - name: Native repair tool scene
+        run: dotnet run --project tests/NativeRepairToolSceneRegression -c Release
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |
