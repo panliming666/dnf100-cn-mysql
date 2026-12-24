@@ -23,13 +23,13 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git ls-remote origin refs/heads/dev | cut -f1)" = '3e49f4289272208b00682fefd841bc75199008ee'
-          git fetch --no-tags --depth=1 --filter=blob:none origin refs/heads/dev
+          git fetch --no-tags --depth=2 --filter=blob:none origin refs/heads/dev
           test "$(git rev-parse FETCH_HEAD)" = '3e49f4289272208b00682fefd841bc75199008ee'
           test "$(git ls-remote origin 'refs/heads/feature/native-charm-bag' | cut -f1)" = '8ba44418009dff825edd57207ec404323d525ea7'
-          git show -s --format=%P FETCH_HEAD | tr ' ' '\n' | grep -Fx '8ba44418009dff825edd57207ec404323d525ea7'
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent 8ba44418009dff825edd57207ec404323d525ea7'
           test "$(git ls-remote origin 'refs/heads/feature/teleport-consumable-guard' | cut -f1)" = '188c6349a39bccaf846434acb4c07795569a7a0b'
-          git show -s --format=%P FETCH_HEAD | tr ' ' '\n' | grep -Fx '188c6349a39bccaf846434acb4c07795569a7a0b'
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent 188c6349a39bccaf846434acb4c07795569a7a0b'
           test "$(git ls-remote origin 'refs/heads/feature/gm-batch-delivery-regression' | cut -f1)" = '09adb1b0a59df41883ff04961aca0921d1e3e3cd'
-          git show -s --format=%P FETCH_HEAD | tr ' ' '\n' | grep -Fx '09adb1b0a59df41883ff04961aca0921d1e3e3cd'
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent 09adb1b0a59df41883ff04961aca0921d1e3e3cd'
           git push --atomic '--force-with-lease=refs/heads/feature/native-charm-bag:8ba44418009dff825edd57207ec404323d525ea7' '--force-with-lease=refs/heads/feature/teleport-consumable-guard:188c6349a39bccaf846434acb4c07795569a7a0b' '--force-with-lease=refs/heads/feature/gm-batch-delivery-regression:09adb1b0a59df41883ff04961aca0921d1e3e3cd' origin ':refs/heads/feature/native-charm-bag' ':refs/heads/feature/teleport-consumable-guard' ':refs/heads/feature/gm-batch-delivery-regression'
           echo 'Merged exact feature refs deleted.'
