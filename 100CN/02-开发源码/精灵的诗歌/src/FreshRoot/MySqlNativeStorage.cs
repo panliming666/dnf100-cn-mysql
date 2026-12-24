@@ -242,6 +242,38 @@ internal sealed partial class MySqlNativeStorage
         }
     }
 
+    // Gift-only world guard: lock the world row first (same order as
+    // Save), then the business-document CAS, in the same transaction.
+    // Existing SaveDocument behavior remains unchanged.
+    internal void SaveDocumentAtWorldRevision(string key,byte[] json,long expectedWorld)
+    {
+        ValidateKey(key);
+        using var parsed=JsonDocument.Parse(json);
+        lock(gate)
+        {
+            if(revision!=expectedWorld)
+                throw new InvalidOperationException("创号赠送角色快照已更新，请重新核对。");
+            if(!documentVersions.TryGetValue(key,out long expected))
+                throw new InvalidOperationException("持久化前必须先读取同一份 100 业务状态。");
+            using var db=Open();
+            using var tx=db.BeginTransaction();
+            using(var guard=Command(db,tx,"SELECT revision FROM cn100_world WHERE singleton=1 FOR UPDATE"))
+            {
+                object? current=guard.ExecuteScalar();
+                if(current==null||current is DBNull||Convert.ToInt64(current)!=expectedWorld)
+                    throw new InvalidOperationException("创号赠送角色或账号世界状态已被其他服务修改，拒绝旧领取计划。");
+            }
+            string text=Encoding.UTF8.GetString(json);
+            if(expected==0)
+                Execute(db,tx,"INSERT INTO cn100_documents VALUES (@key,1,@json)",("@key",key),("@json",text));
+            else if(Execute(db,tx,"UPDATE cn100_documents SET revision=revision+1,payload=@json WHERE document_key=@key AND revision=@r",
+                ("@key",key),("@r",expected),("@json",text))!=1)
+                throw new InvalidOperationException("100 业务状态已更新，拒绝旧回执覆盖。");
+            tx.Commit();
+            documentVersions[key]=checked(expected+1);
+        }
+    }
+
     private static Snapshot Split(byte[] bytes)
     {
         var data = JsonNode.Parse(bytes) as JsonObject ?? throw new InvalidDataException("100 存档无效。");

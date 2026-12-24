@@ -55,8 +55,13 @@ public sealed partial class CharStore
         var queue=(root[WeeklyRetries]??=new JsonObject()).AsObject();
         string key=$"{kind}/{started.UtcTicks}";
         if (queue.ContainsKey(key)) return null;
-        queue.Add(key,new JsonObject { ["week"]=week,["due"]=now.AddSeconds(300).UtcTicks,
-            ["kind"]=kind,["entry"]=started.UtcTicks });
+        var pending=new JsonObject { ["week"]=week,["due"]=now.AddSeconds(300).UtcTicks,
+            ["kind"]=kind,["entry"]=started.UtcTicks };
+        // Bind the new Exile mail fallback to the paid weekly count at the
+        // real disconnect. A later restore retires this evidence. Existing
+        // unstamped queues and the ordinary bag path retain their legacy behavior.
+        if(kind==7)pending["paid_weekly"]=ReadCount(root,"exile_weekly");
+        queue.Add(key,pending);
         return CommitCharacterState(row,root.ToJsonString());
     }
 
@@ -140,7 +145,11 @@ public sealed partial class GameServer
             s.Selected is not {} row || !row.StateJson.Contains(CharStore.WeeklyRetries,StringComparison.Ordinal) ||
             !CurrentPlayer(s)) return;
         var saved=_store.DeliverWeeklyRetry(row,now,out int slot,out uint item);
-        if (saved==null) return;
+        if (saved==null)
+        {
+            await MaybeDeliverExileRetryMailAsync(s,now);
+            return;
+        }
         ApplyTicketRow(s,saved);
         if (slot<0) return;
         await SendAsync(stream,s,0,14,Packets.UpdateItem14(slot,item,1),"weekly-disconnect-retry14");
