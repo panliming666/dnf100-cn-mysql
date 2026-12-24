@@ -1,0 +1,26 @@
+name: 清理已合入罗杰与多目标狩猎分支
+on:
+  push:
+    branches: [ci/original-regression-20261224]
+    paths: [.github/workflows/prune-roger-hunt.yml]
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/workflows
+      - run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "e491d39fbfc94d8e80c1b61dd850871a49d11943"
+          git fetch --depth=2 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = "e491d39fbfc94d8e80c1b61dd850871a49d11943"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent 75ee6101b6a31a23f713ff5e4a4a63a7755fe6ef'
+          test "$(git ls-remote origin refs/heads/test/native-hunt-count-mysql | cut -f1)" = "75ee6101b6a31a23f713ff5e4a4a63a7755fe6ef"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent 38c186f48bf1f8d80c6529bccc10954701a91e74'
+          test "$(git ls-remote origin refs/heads/feature/native-roger21-legal-material | cut -f1)" = "38c186f48bf1f8d80c6529bccc10954701a91e74"
+          git push --atomic --force-with-lease=refs/heads/test/native-hunt-count-mysql:75ee6101b6a31a23f713ff5e4a4a63a7755fe6ef --force-with-lease=refs/heads/feature/native-roger21-legal-material:38c186f48bf1f8d80c6529bccc10954701a91e74 origin :refs/heads/test/native-hunt-count-mysql :refs/heads/feature/native-roger21-legal-material
+          test -z "$(git ls-remote origin refs/heads/test/native-hunt-count-mysql refs/heads/feature/native-roger21-legal-material)"
