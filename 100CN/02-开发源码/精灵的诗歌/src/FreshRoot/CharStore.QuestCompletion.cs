@@ -7,9 +7,25 @@ namespace FreshRoot;
 
 public sealed partial class CharStore
 {
-    // The client uses the same counter for the active list, objective updates
-    // and the final hand-in. A map flag must not override a collection or kill.
-    internal static uint QuestRemaining(CharRow row, uint id)
+    // Preserve one objective-selection path for display and hand-in. Only
+    // multi-target hunt wire progress differs from its ordinary numeric total.
+    internal static uint QuestRemaining(CharRow row, uint id) => QuestRemainingCore(row, id, false);
+
+    internal static bool TryQuestRemainingWire(CharRow row, uint id, out uint progress)
+    {
+        try
+        {
+            progress = QuestRemainingCore(row, id, true);
+            return true;
+        }
+        catch (System.IO.InvalidDataException)
+        {
+            progress = 0;
+            return false;
+        }
+    }
+
+    private static uint QuestRemainingCore(CharRow row, uint id, bool wireHunts)
     {
         if (id is >=6400 and <=6403)
             return row is { Level: >=95 } && GetAcceptedQuests(row).Contains(id) &&
@@ -46,7 +62,8 @@ public sealed partial class CharStore
         if (NpcQuests.Handles(id)) return NpcQuests.Remaining(row, id);
         if (QuestCollectionDrops.Handles(id)) return QuestCollectionDrops.Remaining(row, id);
         if (id==20737) return row==null || row.Level<30 ? 5u : (uint)(5-WeddingWins(row));
-        if (EpicQuests.IsHunt(id)) return EpicQuests.HuntRemaining(row, id);
+        if (EpicQuests.IsHunt(id))
+            return wireHunts ? EpicQuests.HuntRemainingWire(row, id) : EpicQuests.HuntRemaining(row, id);
         if (EpicQuests.ClearObjective(id) is {} clear) return EpicQuests.ClearRemaining(row, clear);
         if (EpicQuests.IsQuestClear(id)) return EpicQuests.QuestClearReady(row, id) ? 0u : 1u;
         if (id == SirocoStory.Quest) return SirocoStoryReady(row) ? 0u : 1u;
