@@ -1,0 +1,23 @@
+name: 清理已合入C# BUG反馈台账分支
+on:
+  push:
+    branches: [ci/original-regression-20261224]
+    paths: [.github/workflows/prune-bug-feedback-refresh.yml]
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/workflows
+      - run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "d6b2fb8fd209b900e65579e8677d5c4698fec1b6"
+          git fetch --depth=2 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = "d6b2fb8fd209b900e65579e8677d5c4698fec1b6"
+          test "$(git ls-remote origin refs/heads/docs/bug-feedback-refresh | cut -f1)" = "d6b2fb8fd209b900e65579e8677d5c4698fec1b6"
+          git push --atomic --force-with-lease=refs/heads/docs/bug-feedback-refresh:d6b2fb8fd209b900e65579e8677d5c4698fec1b6 origin :refs/heads/docs/bug-feedback-refresh
+          test -z "$(git ls-remote origin refs/heads/docs/bug-feedback-refresh)"
