@@ -27,7 +27,11 @@ internal sealed record NativeCharacterOptions(byte[]? Values = null, byte[]? Bin
         if (body.Length < sizeof(int) ||
             BinaryPrimitives.ReadInt32LittleEndian(body) != body.Length - sizeof(int))
             return false;
-        var text = body[sizeof(int)..];
+        return CompleteBindingText(body[sizeof(int)..]);
+    }
+
+    internal static bool CompleteBindingText(ReadOnlySpan<byte> text)
+    {
         if (!ValidBindings(text)) return false;
         while (!text.IsEmpty)
         {
@@ -35,10 +39,25 @@ internal sealed record NativeCharacterOptions(byte[]? Values = null, byte[]? Bin
             if (end < 0) return false;
             var line = text[..end];
             int tab = line.IndexOf((byte)'\t');
-            if (tab <= 0 || tab == line.Length - 1 || line[(tab+1)..].Contains((byte)'\t'))
+            if (tab <= 0 || tab == line.Length - 1 || line[(tab+1)..].Contains((byte)'\t') ||
+                !DecimalKey(line[(tab+1)..]))
                 return false;
             text = text[(end+1)..];
         }
+        return true;
+    }
+
+    // Validate the lexical format only, not a guessed key-code range.
+    // Preserve signed integers and ASCII whitespace around the value, including CRLF.
+    private static bool DecimalKey(ReadOnlySpan<byte> value)
+    {
+        static bool Space(byte b) => b==32 || b==13 || b==11 || b==12;
+        while (!value.IsEmpty && Space(value[0])) value=value[1..];
+        while (!value.IsEmpty && Space(value[^1])) value=value[..^1];
+        if (!value.IsEmpty && (value[0]==(byte)'+' || value[0]==(byte)'-')) value=value[1..];
+        if (value.IsEmpty) return false;
+        foreach (byte b in value)
+            if (b<(byte)'0' || b>(byte)'9') return false;
         return true;
     }
 
@@ -152,7 +171,7 @@ internal sealed record NativeGameOptions
         NativeCharacterOptions changed;
         if (op==439 && block.Length==NativeCharacterOptions.Size && !block.SequenceEqual(old.Values))
             changed=old with { Values=block.ToArray() };
-        else if (op==198 && NativeCharacterOptions.ValidBindings(block) && !block.SequenceEqual(old.Bindings))
+        else if (op==198 && NativeCharacterOptions.CompleteBindingText(block) && !block.SequenceEqual(old.Bindings))
             changed=old with { Bindings=block.ToArray() };
         else return this;
         var next=Characters==null ? new Dictionary<int,NativeCharacterOptions>() : new(Characters);
