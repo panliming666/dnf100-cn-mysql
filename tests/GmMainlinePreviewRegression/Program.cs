@@ -31,13 +31,14 @@ Check(!Eligible(Read(initial with{StateJson="{\"level\":99,\"job\":0,\"grow_type
     "inconsistent authenticated role level cannot widen the preview");
 Check(!Eligible(Read(Role(done:[3145,3145])))&&!Eligible(Read(Role(done:[3145],active:[3145]))),
     "duplicate or conflicting persisted quest identities are not silently normalized");
-var level3=Role(3,done:[3145,4873]),level3View=Read(level3);var level3Ids=Ids(level3View);
+var level3=Role(3,done:[3145,4873]);var level3View=Read(level3);var level3Ids=Ids(level3View);
 Check(Eligible(level3View)&&!level3Ids.Contains(3145u)&&!level3Ids.Contains(4873u),"completed flags are not reintroduced");
 Check(level3Ids.Contains(3146u)&&level3Ids.Contains(3157u)&&level3Ids.Contains(3054u),
     "verified current-level root3146 and both real children are included atomically in the pure preview");
 Check(!Ids(Read(Role(2,done:[3145,4873]))).Contains(3146u),"level below exact native requirement cannot include parent or children");
 var selected=Role(2,active:[3145]);Check(Ids(Read(selected)).Contains(3145u),
     "already accepted eligible ordinary main quest is an admissible preview, not an automatic write");
+var hidden=Role(2,done:[3145,3156]);Check(!Ids(Read(hidden)).Contains(4873u),"confirmed native hide flag prevents obsolete quest offer");
 var high=Role(100,job:11,grow:0,done:[3867]);var highView=Read(high);var highIds=Ids(highView);
 Check(Eligible(highView)&&!highIds.Any(id=>id is 3868 or 3869 or 3870 or 3871 or 3872 or 3873 or 3874),
     "question and dependent answers never choose a default or fabricate a faction");
