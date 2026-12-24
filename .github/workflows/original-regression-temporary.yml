@@ -82,9 +82,12 @@ jobs:
             /100CN/02-开发源码/100CN启动器/界面/GM管理.js
             /100CN/02-开发源码/100CN启动器/界面/GM操作.js
             /100CN/02-开发源码/100CN启动器/界面/GM个人查询.js
+            /100CN/02-开发源码/100CN启动器/界面/GM角色筛选.js
+            /100CN/02-开发源码/100CN启动器/界面/GM拓展.css
             /100CN/02-开发源码/MOD管理核心/*.cs
             /100CN/02-开发源码/RemoteTransport/*.cs
             /tests/GmPersonalReadUiRegression/
+            /tests/GmRoleFilterUiRegression/
             /tests/RemoteGmInventoryRegression/package.json
             /tests/RemoteGmInventoryRegression/package-lock.json
           sparse-checkout-cone-mode: false
@@ -93,6 +96,7 @@ jobs:
           node --version
           npm ci --ignore-scripts --no-audit --no-fund --prefix tests/RemoteGmInventoryRegression
           node tests/GmPersonalReadUiRegression/run.cjs
+          node tests/GmRoleFilterUiRegression/run.cjs
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
           dotnet-version: '10.0.405'

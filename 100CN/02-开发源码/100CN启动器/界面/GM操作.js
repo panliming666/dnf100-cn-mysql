@@ -3,6 +3,7 @@
 (() => {
   const host=window.chrome?.webview, by=id=>document.getElementById(id);
   const editor=by("editor"), review=by("review");
+  const roleFilter=createGmRoleFilter(by("gmRoleFilter"),by("person"));
   const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const fmt=n=>Number(n).toLocaleString("zh-CN");
   const max=2147483647, num=id=>by(id).valueAsNumber, val=id=>by(id).value;
@@ -38,6 +39,7 @@
     by("workspace").setAttribute("aria-busy",String(value));
     by("reloadGm").disabled=value;
     by("person").disabled=value||!snapshot?.people?.length||tab==="event"||tab==="records";
+    roleFilter.setEnabled(!by("person").disabled&&!writing);
     editor.inert=review.inert=value;
     if(by("eventEdit"))by("eventEdit").inert=value;
     document.querySelector(".sidebar").inert=writing;
@@ -101,7 +103,7 @@
   }
   async function submit(command) {
     if(task||writing||command.ticket!==snapshot?.ticket)return;
-    writing=true;lock(true);showInfo("正在提交，请稍候…");
+    writing=true;roleFilter.clear();lock(true);showInfo("正在提交，请稍候…");
     snapshot.ticket=null;
     try{
       const result=await request(command);
@@ -119,6 +121,7 @@
   }
   const personalRead=tab=>tab==="post-history"||tab==="auction-own";
   async function load(success="",eventRevision=null,personalPage=null) {
+    roleFilter.clear();
     if(!tabs.has(tab))return;
     if(task){queued=true;return;}
     queued=false;buildReview=null;clearEventPanel();
@@ -168,6 +171,7 @@
       by("person").replaceChildren(...result.people.map(c=>new Option(c.name+" · Lv."+c.level,String(c.characterId))));
       if(!role)by("person").add(new Option("暂无角色","0"));
       by("person").value=String(selected);
+      if(tab!=="event"&&tab!=="records"&&!(tab==="control"&&panel==="rates"))roleFilter.show(result.people,selected);
       by("who").innerHTML=role?'<span>#'+role.characterId+'</span><span class="'+(role.online?"gm-online":"")+'">'+(role.online?"角色在线":"角色离线")+'</span>':"请先进入游戏创建角色";
       by("connection").textContent="本地单机 · "+result.people.length+" 个角色";
       by("connection").title="当前存储方式　"+result.backend;
@@ -191,6 +195,7 @@
       }else ({mail,money,grow,quest,counter,gear,undo,batch,debug})[tab]();
       buildReview?.();
     }catch(e){
+      roleFilter.clear();
       snapshot=null;
       if(personal&&(queued||tab!==view||selected!==requested))return;
       if(personal){role=null;data=null;selected=0;selectedAccount=null;knownPeople=[];}
@@ -683,6 +688,7 @@
     out.innerHTML=list.length?list.map(r=>'<article><div><b>'+esc(r.who)+'</b><time>'+esc(r.time)+'</time></div><p>'+esc(r.description)+'</p><p>'+esc(r.result)+'</p></article>').join(""):"暂无操作记录。";
   }
   function route(){
+    roleFilter.clear();
     if(by("pop").open)by("pop").close();
     const hash=location.hash.slice(1)||"mail";
     const [routeName,option]=hash.split("/");
