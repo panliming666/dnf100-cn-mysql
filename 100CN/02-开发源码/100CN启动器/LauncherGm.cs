@@ -71,6 +71,8 @@ internal sealed partial class LauncherWindow
     private sealed record GmSnapshot(int Pid,string Tab,GmRole? Role,string Ticket,JsonElement Data);
     private readonly List<object> gmHistory=[];
     private GmSnapshot? gmSnapshot;
+    private sealed record GmPersonalReadContext(int Pid,string Tab,GmRole Role,string View,JsonElement Data);
+    private GmPersonalReadContext? gmPersonalRead;
     private bool gmWriting;
     private const int MaxHistory=100;
 
@@ -85,16 +87,30 @@ internal sealed partial class LauncherWindow
     private async Task<object> LoadGmAsync(JsonElement request,int sequence)
     {
         gmSnapshot=null;
+        var priorRead=gmPersonalRead;gmPersonalRead=null;
         string tab=request.GetProperty("tab").GetString()??"";
-        if(tab is not ("mail" or "money" or "grow" or "quest" or "event" or "records" or "counter" or "gear" or "undo" or "batch" or "control" or "debug"))
+        if(tab is not ("mail" or "money" or "grow" or "quest" or "event" or "records" or "counter" or "gear" or "undo" or "batch" or "control" or "debug" or "post-history" or "auction-own"))
             throw new InvalidDataException("该管理页面不存在。");
+        bool readOnly=tab is "post-history" or "auction-own";
+        if(readOnly&&game.RemoteConfigured)throw new InvalidDataException("此查询仅支持本机独立服务。");
         int wanted=request.GetProperty("characterId").GetInt32();
+        if(readOnly)
+        {
+            var keys=new HashSet<string>(StringComparer.Ordinal);
+            foreach(var property in request.EnumerateObject())
+                if(!keys.Add(property.Name)||property.Name is not ("kind" or "id" or "tab" or "characterId" or "readAccountId" or "beforeId" or "page" or "readView"))
+                    throw new InvalidDataException("只读查询包含无效字段。");
+            if(wanted<0||wanted==0&&(request.TryGetProperty("beforeId",out _)||request.TryGetProperty("page",out _)||request.TryGetProperty("readAccountId",out _)||request.TryGetProperty("readView",out _)))
+                throw new InvalidDataException("请先选择角色，再查看分页。");
+        }
         if(tab=="records")return new {records=gmHistory.ToArray()};
         int pid=await game.PrepareGmAsync();
         if(tab=="event")return await LoadEventPageAsync(pid,sequence);
         var stateInfo=await game.GmCallAsync(pid,"status",new {});
         var people=await GmCharactersAsync(pid);
-        var role=people.FirstOrDefault(p=>p.characterId==wanted)??people.FirstOrDefault();
+        var role=people.FirstOrDefault(p=>p.characterId==wanted);
+        if(readOnly&&wanted!=0&&role==null)throw new InvalidDataException("所选角色已变化，请重新选择。");
+        role??=people.FirstOrDefault();
         var args=new {characterId=role?.characterId??0};
         JsonElement data=JsonSerializer.SerializeToElement(new {});
         if(role!=null)
@@ -120,6 +136,9 @@ internal sealed partial class LauncherWindow
                     tasks["awaken"]=awaken;tasks["faction"]=faction;
                     data=JsonSerializer.SerializeToElement(tasks);
                     break;
+                case "post-history":case "auction-own":
+                    data=await ReadGmPersonalPageAsync(pid,tab,role,request,priorRead);
+                    break;
                 case "control":
                     data=await game.GmCallAsync(pid,"gm-panel",new{args.characterId,panel=request.GetProperty("panel").GetString()});
                     break;
@@ -128,12 +147,67 @@ internal sealed partial class LauncherWindow
                     break;
             }
         }
-        string ticket=Guid.NewGuid().ToString("N");
-        if(sequence==loadSequence&&!exitRequested)gmSnapshot=new(pid,tab,role,ticket,data);
+        string? ticket=readOnly?null:Guid.NewGuid().ToString("N");
+        string? readView=readOnly&&role!=null?Guid.NewGuid().ToString("N"):null;
+        if(readView!=null&&role!=null&&sequence==loadSequence&&!exitRequested)
+            gmPersonalRead=new(pid,tab,role,readView,data);
+        if(!readOnly&&sequence==loadSequence&&!exitRequested)gmSnapshot=new(pid,tab,role,ticket!,data);
         object? names=null;
         if(tab=="control"&&role!=null&&data.GetProperty("panel").GetString() is "bag" or "cargo" or "closet" or "jade" or "affix" or "post" or "role")
             names=await Task.Run(()=>game.Mods.PanelNames(data.GetProperty("data")));
+        if(readOnly)return new {ticket,readView,people,selected=args.characterId,data,names,backend=stateInfo.GetProperty("backend").ToString()};
         return new {ticket,people,selected=args.characterId,data,names,backend=stateInfo.GetProperty("backend").ToString()};
+    }
+
+    // New local diagnostic views never create a writable GmSnapshot.
+    // Use the authoritative character list, not a JS-supplied account.
+    private async Task<JsonElement> ReadGmPersonalPageAsync(int pid,string tab,GmRole role,JsonElement request,GmPersonalReadContext? prior)
+    {
+        bool hasCursor=request.TryGetProperty("beforeId",out var cursor),hasPage=request.TryGetProperty("page",out var page);
+        if(request.TryGetProperty("readAccountId",out var account))
+        {
+            if(account.ValueKind!=JsonValueKind.String||!string.Equals(account.GetString(),role.accountId,StringComparison.Ordinal))
+                throw new InvalidDataException("所选角色与账号已变化，请重新选择。");
+        }
+        else if(hasCursor||hasPage)throw new InvalidDataException("分页缺少所选角色账号，请刷新。");
+        bool hasView=request.TryGetProperty("readView",out var view);
+        if(hasCursor||hasPage)
+        {
+            if(!hasView||view.ValueKind!=JsonValueKind.String||prior==null||view.GetString()!=prior.View||
+                prior.Pid!=pid||prior.Tab!=tab||prior.Role.characterId!=role.characterId||prior.Role.accountId!=role.accountId)
+                throw new InvalidDataException("分页视图已经失效，请刷新后重试。");
+        }
+        else if(hasView)throw new InvalidDataException("分页视图请求不完整。");
+        JsonElement data;
+        if(tab=="post-history")
+        {
+            if(hasPage)throw new InvalidDataException("邮件历史使用邮件编号分页。");
+            if(hasCursor)
+            {
+                if(cursor.ValueKind!=JsonValueKind.String||cursor.GetString() is not {Length:>=1 and <=20} before||
+                    !ulong.TryParse(before,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out ulong id)||id==0)
+                    throw new InvalidDataException("邮件分页编号无效。");
+                if(prior!.Data.GetProperty("data").GetProperty("nextBeforeId").GetString()!=before)
+                    throw new InvalidDataException("邮件分页编号已变化，请刷新。");
+                data=await game.GmCallAsync(pid,"gm-panel",new{role.characterId,panel="post-history",limit=50,beforeId=before});
+            }
+            else data=await game.GmCallAsync(pid,"gm-panel",new{role.characterId,panel="post-history",limit=50});
+        }
+        else
+        {
+            if(hasCursor)throw new InvalidDataException("拍卖查询使用页号分页。");
+            int number=hasPage?GmNumber(request,"page"):1;
+            if(hasPage)
+            {
+                long old=prior!.Data.GetProperty("page").GetInt32(),total=prior.Data.GetProperty("total").GetInt32();
+                if(number!=old-1&&number!=old+1||number>old&&(long)(number-1)*20>=total)
+                    throw new InvalidDataException("拍卖分页视图已变化，请刷新。");
+            }
+            data=await game.GmCallAsync(pid,"gm-auction-own",new{role.characterId,role.accountId,page=number,pageSize=20});
+        }
+        if(!(await GmCharactersAsync(pid)).Any(p=>p.characterId==role.characterId&&p.accountId==role.accountId))
+            throw new InvalidDataException("所选角色与账号已变化，请重新选择。");
+        return data;
     }
 
     private static int GmNumber(JsonElement source,string key,int min=1,int max=int.MaxValue)
