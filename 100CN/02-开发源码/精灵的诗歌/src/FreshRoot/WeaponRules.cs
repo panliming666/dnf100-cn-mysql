@@ -13,6 +13,18 @@ internal static partial class WeaponRules
         return skill > 0 && CharStore.GetSkills(row).TryGetValue(skill, out var learned) && learned.Level > 0;
     }
 
+    // These starter/quest weapons have an explicit skill requirement in
+    // the matching equipment definitions. The generated light-sword flag
+    // carries only the older light-sword skill mapping, not these skills.
+    // Keep the narrow template list; do not infer a family's requirements.
+    private static int QuestWeaponSkill(long item) => item switch
+    {
+        102030225 or 402030091 => 34, // boxing glove
+        106040148 or 106040494 => 91, // broom
+        109040035 or 409040106 => 83, // kunai
+        _ => 0
+    };
+
     // [usable job] uses QuestCatalog's exact 16 job IDs. Several professions
     // share a weapon family. Only check a skill if this particular .equ lists it.
     internal static bool CanWear(CharRow row, long item, int slot, out int minimum)
@@ -31,7 +43,9 @@ internal static partial class WeaponRules
             if (item < rule[0]) { right = mid - 1; continue; }
             if (item > rule[1]) { left = mid + 1; continue; }
             if (rule[4] != 0) minimum = rule[4];
-            return AllowsJob(row.Job, rule[2]) && (rule[3] == 0 || HasWeaponSkill(row));
+            if (!AllowsJob(row.Job,rule[2]) || rule[3]!=0 && !HasWeaponSkill(row)) return false;
+            int required = QuestWeaponSkill(item);
+            return required==0 || CharStore.GetSkills(row).TryGetValue(required,out var learned) && learned.Level>0;
         }
         return true;
     }
