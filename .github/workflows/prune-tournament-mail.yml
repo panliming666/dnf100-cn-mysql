@@ -1,0 +1,24 @@
+name: 清理已合入大会奖励邮件分支
+on:
+  push:
+    branches: [ci/original-regression-20261224]
+    paths: [.github/workflows/prune-tournament-mail.yml]
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/workflows
+      - run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "e72715ce0692560f7f697d074f3e0ef140133cec"
+          git fetch --depth=2 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = "e72715ce0692560f7f697d074f3e0ef140133cec"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent 50c5eaaa7908ba2e323e0d6a6833e4d4dedc1bd1'
+          test "$(git ls-remote origin refs/heads/feature/native-tournament-mail | cut -f1)" = "50c5eaaa7908ba2e323e0d6a6833e4d4dedc1bd1"
+          git push --atomic --force-with-lease=refs/heads/feature/native-tournament-mail:50c5eaaa7908ba2e323e0d6a6833e4d4dedc1bd1 origin :refs/heads/feature/native-tournament-mail
+          test -z "$(git ls-remote origin refs/heads/feature/native-tournament-mail)"
