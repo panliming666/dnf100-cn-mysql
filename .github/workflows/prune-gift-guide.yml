@@ -1,0 +1,24 @@
+name: 清理已合入管理员文档分支
+on:
+  push:
+    branches: [ci/original-regression-20261224]
+    paths: [.github/workflows/prune-gift-guide.yml]
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/workflows
+      - run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "2dfa51feb9b0e652cb99c7c257d37d59b8c93850"
+          git fetch --depth=2 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = "2dfa51feb9b0e652cb99c7c257d37d59b8c93850"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent 4068cc56cc192a01e7011fb91030aa3a556cc5be'
+          test "$(git ls-remote origin refs/heads/feature/gitee-gift-operator-guide | cut -f1)" = "4068cc56cc192a01e7011fb91030aa3a556cc5be"
+          git push --atomic --force-with-lease=refs/heads/feature/gitee-gift-operator-guide:4068cc56cc192a01e7011fb91030aa3a556cc5be origin :refs/heads/feature/gitee-gift-operator-guide
+          test -z "$(git ls-remote origin refs/heads/feature/gitee-gift-operator-guide)"
