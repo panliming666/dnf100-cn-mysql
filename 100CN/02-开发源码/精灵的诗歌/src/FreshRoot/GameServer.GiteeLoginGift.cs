@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text;
 using System.Threading.Tasks;
 using P=FreshRoot.GiteeLoginGiftPlanner;
@@ -64,10 +65,43 @@ public sealed partial class GameServer
     // The native mailbox CAS revision still guards all writes. This
     // separate ledger revision additionally rejects stale config/claim UI
     // snapshots without reading or advancing any document CAS cache.
+    private static readonly JsonSerializerOptions LoginGiftJsonOptions=new()
+    {
+        UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow,
+        RespectRequiredConstructorParameters=true
+    };
+    private static GmLoginGiftLedger ParseLoginGiftLedger(JsonElement value)
+    {
+        try
+        {
+            void ValidateNames(JsonElement element)
+            {
+                if(element.ValueKind==JsonValueKind.Object)
+                {
+                    var seen=new HashSet<string>(StringComparer.Ordinal);
+                    foreach(var property in element.EnumerateObject())
+                    {
+                        if(!seen.Add(property.Name))throw new InvalidDataException("创号赠送账本字段重复。");
+                        ValidateNames(property.Value);
+                    }
+                }
+                else if(element.ValueKind==JsonValueKind.Array)
+                    foreach(var child in element.EnumerateArray())ValidateNames(child);
+            }
+            ValidateNames(value);
+            var ledger=value.Deserialize<GmLoginGiftLedger>(LoginGiftJsonOptions)
+                ??throw new InvalidDataException("创号赠送账本为空。");
+            ValidateLoginGiftLedger(ledger);return ledger;
+        }
+        catch(JsonException ex){throw new InvalidDataException("创号赠送账本无法验证，保留原值。",ex);}
+    }
+
     private static GmLoginGiftLedger CurrentGiftLedger(AuctionState state)
     {
-        var ledger=state.LoginGiftLedger??GmLoginGiftLedger.Empty();
-        ValidateLoginGiftLedger(ledger);return ledger;
+        // Undefined means the older document did not contain this domain.
+        // A present null or malformed shape is not an empty ledger.
+        if(state.LoginGiftLedger.ValueKind==JsonValueKind.Undefined)return GmLoginGiftLedger.Empty();
+        return ParseLoginGiftLedger(state.LoginGiftLedger);
     }
 
     internal JsonElement ReadGiteeLoginGiftLedger()
@@ -79,20 +113,27 @@ public sealed partial class GameServer
             throw new InvalidDataException("邮箱配置无法读取。");
         if(!wrapper.RootElement.TryGetProperty("LoginGiftLedger",out var value))
             return JsonSerializer.SerializeToElement(GmLoginGiftLedger.Empty());
-        var ledger=value.Deserialize<GmLoginGiftLedger>()??throw new InvalidDataException("创号赠送账本为空。");
-        ValidateLoginGiftLedger(ledger);
-        return JsonSerializer.SerializeToElement(ledger);
+        return JsonSerializer.SerializeToElement(ParseLoginGiftLedger(value));
     }
 
-    private void CommitLoginGiftLedger(AuctionState state,GmLoginGiftLedger next)
+    private void CommitLoginGiftLedger(AuctionState state,GmLoginGiftLedger next,long? expectedWorld=null)
     {
         ValidateLoginGiftLedger(next);
         if(state.Pending!=null)throw new InvalidDataException("邮箱仍有待核交易，暂不写入创号赠送账本。");
-        var prior=state.LoginGiftLedger;state.LoginGiftLedger=next;
-        if(!SaveAuctionState(state))
+        var prior=state.LoginGiftLedger;
+        try
+        {
+            state.LoginGiftLedger=JsonSerializer.SerializeToElement(next);
+            if(expectedWorld is long guarded)
+                _store.SaveLoginGiftDocumentAtWorldRevision(JsonSerializer.SerializeToUtf8Bytes(state),guarded);
+            else if(!SaveAuctionState(state))
+                throw new IOException("邮箱业务账本写入被拒绝。");
+        }
+        catch(Exception ex)
         {
             state.LoginGiftLedger=prior;
-            throw new IOException("创号赠送账本未提交；未改变领取名额。");
+            _log.Write("DIAG login-gift-save-failed type="+ex.GetType().Name);
+            throw new IOException("创号赠送账本未确认提交；未改变内存领取名额。",ex);
         }
     }
 
@@ -154,12 +195,13 @@ public sealed partial class GameServer
             if(!CurrentPlayer(session)||session.Phase!="Town"||session.Selected?.Id!=selected.Id||
                session.Account!=selected.AccountId)
                 throw new InvalidDataException("当前角色已变化。");
-            var current=_store.FindCharacter(selected.Id);
+            var world=_store.LoginGiftWorldSnapshot(selected.Id,selected.AccountId);
+            var current=world.Role;
             if(current==null||current.AccountId!=selected.AccountId||CharStore.GetCreated(current)!=CharStore.GetCreated(selected))
                 throw new InvalidDataException("领取角色归属或创建身份已变化。");
             var ledger=CurrentGiftLedger(state);
             var activity=ledger.Campaigns.SingleOrDefault(a=>a.Id==campaignId);
-            var roster=_store.ListCharacters(current.AccountId);
+            var roster=world.AccountRoles;
             var decision=P.Evaluate(activity,current,roster,ledger.Reservations.Select(r=>r.Receipt).ToArray(),now);
             if(decision.Status!=P.Status.ReadyForFurtherValidation||decision.Plan is not {} plan)
                 return JsonSerializer.SerializeToElement(new{status=decision.Status.ToString(),reserved=false});
@@ -167,7 +209,7 @@ public sealed partial class GameServer
             var receipt=new P.Receipt(plan.Claim,plan.CharacterId,P.ReceiptState.Pending);
             var next=ledger with{Revision=checked(ledger.Revision+1),
                 Reservations=ledger.Reservations.Where(r=>r.Receipt.Key!=receipt.Key).Append(new GmLoginGiftReservation(receipt,plan)).ToArray()};
-            CommitLoginGiftLedger(state,next);
+            CommitLoginGiftLedger(state,next,world.Revision);
             return JsonSerializer.SerializeToElement(new{status="Pending",reserved=true,claim=receipt.Key});
         }
         finally{_auctionLock.Release();}
@@ -218,12 +260,13 @@ public sealed partial class GameServer
             if(!CurrentPlayer(session)||session.Phase!="Town"||session.Selected?.Id!=selected.Id||
                session.Account!=selected.AccountId)
                 throw new InvalidDataException("当前角色已变化。");
-            var current=_store.FindCharacter(selected.Id);
+            var world=_store.LoginGiftWorldSnapshot(selected.Id,selected.AccountId);
+            var current=world.Role;
             if(current==null||current.AccountId!=selected.AccountId||CharStore.GetCreated(current)!=CharStore.GetCreated(selected))
                 throw new InvalidDataException("领取角色归属或创建身份已变化。");
             var ledger=CurrentGiftLedger(state);
             var activity=ledger.Campaigns.SingleOrDefault(a=>a.Id==campaignId);
-            var roster=_store.ListCharacters(current.AccountId);
+            var roster=world.AccountRoles;
             var decision=P.Evaluate(activity,current,roster,ledger.Reservations.Select(r=>r.Receipt).ToArray(),now);
             if(decision.Status!=P.Status.ResumePendingForFurtherValidation||activity==null)
                 return JsonSerializer.SerializeToElement(new{status=decision.Status.ToString(),delivered=false});
@@ -236,8 +279,11 @@ public sealed partial class GameServer
                frozen.AccountId!=current.AccountId||frozen.Created!=CharStore.GetCreated(current))
                 throw new InvalidDataException("领取名额与当前角色身份不一致。");
             var items=NativeLoginGiftItems(frozen.Gift,current);
-            if(state.Pending!=null||state.NextId==0||state.NextId>(ulong.MaxValue-30)/1000)
-                throw new InvalidDataException("邮箱存在待核记录或编号空间不足。");
+            if(state.Pending!=null||state.NextId==0||state.NextId>(ulong.MaxValue-30)/1000||
+               state.Mails.Any(m=>m.Id>=state.NextId)||state.Mails.Select(m=>m.Id).Distinct().Count()!=state.Mails.Count||
+               ledger.Reservations.Any(r=>r.MailId is ulong historic&&historic>=state.NextId)||
+               state.GmDeliveries==null||state.GmDeliveries.Values.Any(d=>d==null||d.Sent==null||d.Sent.Values.Any(id=>id>=state.NextId)))
+                throw new InvalidDataException("邮箱存在待核记录、已用编号冲突或编号空间不足。");
             ulong beforeId=state.NextId;int beforeCount=state.Mails.Count;
             JsonElement result;
             try
@@ -248,7 +294,7 @@ public sealed partial class GameServer
                 var next=ledger with{Revision=checked(ledger.Revision+1),
                     Reservations=ledger.Reservations.Select(r=>r.Receipt.Key==key?delivered:r).ToArray()};
                 result=JsonSerializer.SerializeToElement(new{status="Delivered",delivered=true,mailId=mail.Id.ToString(CultureInfo.InvariantCulture)});
-                CommitLoginGiftLedger(state,next);
+                CommitLoginGiftLedger(state,next,world.Revision);
             }
             catch
             {
