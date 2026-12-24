@@ -1,0 +1,24 @@
+name: 清理已合入C# 普通全修目标修复分支
+on:
+  push:
+    branches: [ci/original-regression-20261224]
+    paths: [.github/workflows/prune-ordinary-full-repair.yml]
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/workflows
+      - run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "9ee1f9ef42182320cbc976aaa4455092ab7367d5"
+          git fetch --depth=2 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = "9ee1f9ef42182320cbc976aaa4455092ab7367d5"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent 1dddf8335f475f7751b0aea1a6f11bdd173babbf'
+          test "$(git ls-remote origin refs/heads/feature/native-ordinary-full-repair-target | cut -f1)" = "1dddf8335f475f7751b0aea1a6f11bdd173babbf"
+          git push --atomic --force-with-lease=refs/heads/feature/native-ordinary-full-repair-target:1dddf8335f475f7751b0aea1a6f11bdd173babbf origin :refs/heads/feature/native-ordinary-full-repair-target
+          test -z "$(git ls-remote origin refs/heads/feature/native-ordinary-full-repair-target)"
