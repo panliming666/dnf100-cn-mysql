@@ -456,11 +456,24 @@ try
         using var parsed=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         return ((int)response.StatusCode,parsed.RootElement.Clone());
     }
-    async Task<string> WebLogin(HttpClient client)
+    async Task<string> WebLogin(HttpClient client,bool giftEnabled)
     {
+        using(var anonymous=await client.GetAsync("api/session"))
+        using(var anonBody=JsonDocument.Parse(await anonymous.Content.ReadAsStringAsync()))
+            Check((int)anonymous.StatusCode==401&&!anonBody.RootElement.TryGetProperty("giftCampaignsEnabled",out _),
+                "unauthenticated real HTTPS session reveals no gift capability");
         var reply=await Post(client,"api/session",JsonSerializer.Serialize(new{username=gmUser,password=gmPassword}));
         Check(reply.Status==200&&Okay(reply.Body),"actual loopback synthetic GM HTTPS login succeeds");
-        return reply.Body.GetProperty("csrf").GetString()!;
+        Check(reply.Body.GetProperty("giftCampaignsEnabled").GetBoolean()==giftEnabled,
+            "authenticated login returns exact server host-only gift capability");
+        string csrf=reply.Body.GetProperty("csrf").GetString()!;
+        using(var authenticated=await client.GetAsync("api/session"))
+        using(var authBody=JsonDocument.Parse(await authenticated.Content.ReadAsStringAsync()))
+            Check((int)authenticated.StatusCode==200&&Okay(authBody.RootElement)&&
+                authBody.RootElement.GetProperty("giftCampaignsEnabled").GetBoolean()==giftEnabled&&
+                authBody.RootElement.GetProperty("csrf").GetString()==csrf,
+                "authenticated real HTTPS session refresh returns same capability and CSRF");
+        return csrf;
     }
     Task<(int Status,JsonElement Body)> Command(HttpClient client,string op,JsonElement payload,string? csrf=null,Guid? requestId=null,string? origin=null)
         =>Post(client,"api/command",JsonSerializer.Serialize(new{operation=op,payload,requestId=requestId?.ToString()}),csrf,origin);
@@ -517,17 +530,23 @@ try
         string before=Fingerprint();var request=Guid.NewGuid();
         var denied=await Command(client,readOp,Empty());
         Check(denied.Status==401&&!Okay(denied.Body),"unauthenticated actual HTTPS gift read is rejected");
-        string csrf=await WebLogin(client);
+        string csrf=await WebLogin(client,false);
         var rd=await Command(client,readOp,Empty(),csrf);
         var wr=await Command(client,saveOp,Payload(0,0,false,false),csrf,request);
         Check(!Okay(rd.Body)&&!Okay(wr.Body)&&ReceiptRows(request)==0&&Fingerprint()==before,
             "default-off actual HTTPS denies both gift routes before receipts or native reads/writes");
+        using(var page=await client.GetAsync("/"))
+        using(var script=await client.GetAsync("/management.js"))
+            Check((int)page.StatusCode==200&&(int)script.StatusCode==200&&
+                (await page.Content.ReadAsStringAsync()).Contains("id=\"gift-campaign-panel\" hidden")&&
+                (await script.Content.ReadAsStringAsync()).Contains("gift-campaigns-save"),
+                "actual embedded production GM UI is served and campaign panel defaults hidden");
         var existing=await Command(client,"events-status",Empty(),csrf);
         Check(Okay(existing.Body),"ordinary existing event status remains accessible under unchanged GM permission");
     });
     await WithWeb(true,async(client,webGame)=>
     {
-        string csrf=await WebLogin(client);string before=Fingerprint();var invalid=Guid.NewGuid();
+        string csrf=await WebLogin(client,true);string before=Fingerprint();var invalid=Guid.NewGuid();
         var wrongCsrf=await Command(client,saveOp,Payload(0,0,false,false),"wrong-synthetic-csrf",invalid);
         var wrongOrigin=await Command(client,saveOp,Payload(0,0,false,false),csrf,invalid, "https://invalid.example");
         Check(wrongCsrf.Status==403&&wrongOrigin.Status==403&&ReceiptRows(invalid)==0&&Fingerprint()==before,
@@ -597,7 +616,7 @@ try
     RewriteMailbox("UPDATE cn100_documents SET payload=JSON_SET(payload,'$.Pending',JSON_OBJECT()),revision=revision+1 WHERE document_key='auction-mailbox'");
     await WithWeb(true,async(client,_)=>
     {
-        string csrf=await WebLogin(client);string before=Fingerprint();string? pendingJson=MailboxJson();
+        string csrf=await WebLogin(client,true);string before=Fingerprint();string? pendingJson=MailboxJson();
         var pendingRead=await Command(client,readOp,Empty(),csrf);
         Check(!Okay(pendingRead.Body)&&Fingerprint()==before,
             "cold actual HTTPS management read refuses durable pending trade with no recovery or write");
@@ -636,7 +655,7 @@ try
         "ordinary existing write preserves present null rather than erasing it");
     await WithWeb(true,async(client,_)=>
     {
-        string csrf=await WebLogin(client);string before=Fingerprint();
+        string csrf=await WebLogin(client,true);string before=Fingerprint();
         var invalid=await Command(client,readOp,Empty(),csrf);
         Check(!Okay(invalid.Body)&&Fingerprint()==before,
             "cold actual HTTPS management read rejects malformed optional gift data without recovery");
