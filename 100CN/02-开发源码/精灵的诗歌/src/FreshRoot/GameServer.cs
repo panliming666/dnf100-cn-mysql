@@ -1061,16 +1061,22 @@ public sealed partial class GameServer
 		{
 			if (list == 0)
 			{
-				var it = inv.FirstOrDefault(i => i.Slot == slot);
-				if (it.ItemId <= 0) { await DenyRepairAsync(stream,s,"背包中没有这件装备，请重新选择。"); return; }
+				// The ordinary C23 request identifies a position, not an item template.
+				// Do not charge or overwrite a shared durability key for an ambiguous old row.
+				var matches = inv.Where(i => i.Slot == slot).ToArray();
+				if (matches.Length != 1 || matches[0].Count != 1 || matches[0].ItemId <= 0)
+				{ await DenyRepairAsync(stream,s,"背包装备位置或数量有变化，请重新选择。"); return; }
+				var it = matches[0];
 				targets.Add((0, slot, slot, (int)it.ItemId, -1));
 			}
 			else
 			{
 				int equipSlot = CharStore.InternalSlotForActorSlot(slot);
                 if (CharStore.ActorSlotForEquipSlot(equipSlot)!=slot) { await DenyRepairAsync(stream,s,"请选择已穿戴的装备。"); return; }
-				var eq = equip.FirstOrDefault(e => e.EquipSlot == equipSlot);
-				if (eq.ItemId == 0) { await DenyRepairAsync(stream,s,"该部位没有穿戴装备，请重新选择。"); return; }
+				var matches = equip.Where(e => e.EquipSlot == equipSlot).ToArray();
+				if (matches.Length != 1 || matches[0].ItemId == 0)
+				{ await DenyRepairAsync(stream,s,"穿戴装备位置有变化，请重新选择。"); return; }
+				var eq = matches[0];
 				targets.Add((3, slot, 65536 + equipSlot, (int)eq.ItemId, equipSlot));
 			}
 		}
