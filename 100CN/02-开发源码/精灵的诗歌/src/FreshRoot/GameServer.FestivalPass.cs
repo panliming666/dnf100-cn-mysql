@@ -51,7 +51,8 @@ public sealed partial class GameServer
     internal static bool ApplyPassClear(CharStore.BattlePassState pass,GameSession s,byte rankPoint,bool proper)
     {
         if (s.Selected is not {} row || row.AccountId!=pass.AccountId || s.DungeonEnteredAt==default ||
-            pass.LastClearCharacter==row.Id && pass.LastClearEntry==s.DungeonEnteredAt.UtcTicks)return false;
+            pass.LastClearCharacter==row.Id && pass.LastClearEntry==s.DungeonEnteredAt.UtcTicks ||
+            !BattlePassPeriodAllowed(pass))return false;
         bool changed=BattlePassRefresh(pass);
         var reserved=pass.ReservedRaid?.GetValueOrDefault(s.Selected.Id);
         void Count(int kind,int param=-1)
@@ -111,6 +112,7 @@ public sealed partial class GameServer
         await UpdateJourneyAsync(s,JourneyFact.Kill);
         if (!BattlePassOpen()) return;
         var pass=_store.GetBattlePass(s.Account);
+        if (!BattlePassPeriodAllowed(pass)) return;
         BattlePassRefresh(pass);
         bool changed=BattlePassApplyFact(pass,1,1);
         if (monster.Item4==3) changed|=BattlePassApplyFact(pass,2,1);
