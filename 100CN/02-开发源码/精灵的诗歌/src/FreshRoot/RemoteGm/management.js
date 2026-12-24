@@ -132,3 +132,91 @@ async function loadInventory(){
 el("inventory-refresh").onclick=()=>run(loadInventory);
 el("inventory-container").onchange=renderInventory;
 el("inventory-filter").oninput=renderInventory;
+
+
+// The existing explicit inbox button still calls the same legacy operation.
+// It can involve the server's existing recovery path; the table adds no
+// fetch, data scope, write permission, claim, deletion or history cursor.
+let inboxView=null,inboxGeneration=0;
+const inboxId=value=>{
+  if(Number.isSafeInteger(value)&&value>0)return String(value);
+  if(typeof value==="string"&&/^[1-9][0-9]{0,19}$/.test(value)&&
+    (value.length<20||value<="18446744073709551615"))return value;
+  return null;
+};
+const inboxNumber=value=>Number.isSafeInteger(value)&&value>=0?String(value):
+  typeof value==="string"&&/^(0|[1-9][0-9]{0,19})$/.test(value)?value:"—";
+function clearInbox(message="请选择角色后手动读取邮箱。"){
+  inboxGeneration++;inboxView=null;el("inbox-status").textContent=message;
+  el("inbox-rows").replaceChildren();el("inbox-count").textContent="";
+  el("inbox-query").value="";el("inbox-state").value="all";
+  el("inbox-details").hidden=true;el("inbox-empty").hidden=true;
+}
+function inboxTime(value){
+  if(!Number.isSafeInteger(value)||value<0||value>8640000000000)return "—";
+  const time=new Date(value*1000);return Number.isNaN(time.getTime())?"—":time.toLocaleString("zh-CN",{hour12:false});
+}
+function renderInbox(){
+  if(!inboxView||!currentTarget(inboxView.stamp))return;
+  const {data}=inboxView;
+  const query=el("inbox-query").value.trim().toLowerCase(),state=el("inbox-state").value;
+  const visible=data.mails.filter(mail=>{
+    if(state==="unread"&&(mail.read||mail.expired)||state==="claimed"&&!mail.claimed||
+       state==="unclaimed"&&mail.claimed||state==="expired"&&!mail.expired)return false;
+    if(!query)return true;
+    if(query.length>120)return false;
+    const id=inboxId(mail.mailId);
+    if(query.startsWith("#"))return id!==null&&id===query.slice(1);
+    return id===query||[mail.title,mail.sender].some(value=>typeof value==="string"&&value.toLowerCase().includes(query));
+  });
+  el("inbox-count").textContent="服务端共 "+data.total+" 封 · 未读未过期 "+data.unread+" 封 · 最近返回 "+data.mails.length+
+    "/最多200 封 · 当前筛选 "+visible.length+" 封（仅本次快照，不是完整历史）";
+  el("inbox-rows").replaceChildren(...visible.map(mail=>{
+    const tr=document.createElement("tr");
+    const cells=[inboxId(mail.mailId)??"编号无法精确显示",mail.title??"—",mail.sender??"—",
+      (mail.read?"已读":"未读")+" · "+(mail.claimed?"已领取标记":"未领取标记")+(mail.expired?" · 已过期":""),
+      inboxNumber(mail.gold)+" / "+inboxNumber(mail.cera),inboxTime(mail.createdAt),inboxTime(mail.expiresAt)];
+    for(const value of cells){const td=document.createElement("td");td.textContent=value;tr.append(td);}
+    const attachments=document.createElement("td");
+    if(mail.items.length===0)attachments.textContent="无附件";
+    else for(const item of mail.items){
+      const div=document.createElement("div");
+      div.textContent="#"+inboxNumber(item.itemId)+" × "+inboxNumber(item.count)+" · "+(item.claimed?"已领":"未领标记");
+      attachments.append(div);
+    }
+    tr.append(attachments);return tr;
+  }));
+  el("inbox-empty").hidden=visible.length!==0;
+  el("inbox-details").hidden=false;
+}
+async function loadInbox(){
+  clearInbox("正在读取所选角色的邮箱…");
+  if(!selected||!csrf){clearInbox();return;}
+  const stamp=targetStamp(),generation=inboxGeneration,payload=rolePayload();
+  try{
+    const response=await command("inbox",payload);
+    if(generation!==inboxGeneration||!currentTarget(stamp))return;
+    const data=response?.inbox,validMail=m=>m&&typeof m==="object"&&!Array.isArray(m)&&
+      (m.title==null||typeof m.title==="string")&&(m.sender==null||typeof m.sender==="string")&&
+      ["expired","read","claimed"].every(k=>typeof m[k]==="boolean")&&Array.isArray(m.items)&&
+      m.items.every(it=>it&&typeof it==="object"&&typeof it.claimed==="boolean");
+    if(response?.characterId!==payload.characterId||response?.accountId!==payload.accountId||
+       data?.characterId!==payload.characterId||!Number.isSafeInteger(data.total)||data.total<0||
+       !Number.isSafeInteger(data.unread)||data.unread<0||data.unread>data.total||
+       !Array.isArray(data.mails)||data.mails.length!==Math.min(data.total,200)||!data.mails.every(validMail))
+      throw new Error("邮箱响应的归属或内容不完整，请重新读取。");
+    // Retain only the displayed scalar summary; body is intentionally not kept in this view.
+    const summary={total:data.total,unread:data.unread,mails:data.mails.map(m=>({mailId:m.mailId,title:m.title,sender:m.sender,
+      gold:m.gold,cera:m.cera,createdAt:m.createdAt,expiresAt:m.expiresAt,read:m.read,claimed:m.claimed,expired:m.expired,
+      items:m.items.map(it=>({itemId:it.itemId,count:it.count,claimed:it.claimed}))}))};
+    inboxView={stamp,data:summary};
+    el("inbox-status").textContent=stamp.role.name+" · "+stamp.role.accountId+" · #"+stamp.role.characterId+" · 最近邮件查询快照";
+    renderInbox();
+  }catch(error){
+    if(generation===inboxGeneration)clearInbox("读取邮箱失败，请核对角色状态后重试。");
+    throw error;
+  }
+}
+el("inbox-query").oninput=renderInbox;
+el("inbox-state").onchange=renderInbox;
+el("inbox-filter-reset").onclick=()=>{el("inbox-query").value="";el("inbox-state").value="all";renderInbox();};
