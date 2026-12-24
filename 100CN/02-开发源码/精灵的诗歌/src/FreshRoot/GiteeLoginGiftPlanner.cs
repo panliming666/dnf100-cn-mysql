@@ -1,95 +1,118 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 namespace FreshRoot;
 
 /// <summary>
-/// Pure planning contract for the Gitee GM create/login gift activity.
-/// This is deliberately not registered with the GM API, town dispatch,
-/// persistence, or mailbox. A plan is not a receipt or a completed grant.
+/// Pure planning contract for Gitee GM create/login gift activities.
+/// Not registered with GM API, town dispatch, storage or mailbox.
+/// A plan is only a candidate, never a completed grant.
 /// </summary>
 public static class GiteeLoginGiftPlanner
 {
     public enum Scope { PerCharacter, PerAccount }
     public enum Cohort { NewCharacter, ExistingCharacter }
+    public enum ReceiptState { Pending, Delivered, Failed }
     public enum Status
     {
         Disabled, InvalidConfiguration, OutsideWindow, UnknownRecipient,
-        UnknownCreationTime, CreationBoundaryUnconfirmed, ReceiptConflict,
-        AlreadyReceived, ReadyForFurtherValidation
+        UnknownCreationTime, CohortDisabled, ReceiptConflict, AlreadyReceived,
+        PendingOtherRecipient, ResumePendingForFurtherValidation, ReadyForFurtherValidation
     }
 
     public sealed record Attachment(long ItemId,long Count);
-    public sealed record Gift(string Title,string Body,long Gold,IReadOnlyList<Attachment> Attachments);
-    public sealed record Activity(Guid Id,bool Enabled,DateTimeOffset StartUtc,DateTimeOffset? EndUtc,
+    public sealed record Gift(bool Enabled,string Title,string Body,long Gold,IReadOnlyList<Attachment> Attachments);
+    public sealed record Window(DateTimeOffset StartUtc,DateTimeOffset? EndUtc);
+    // The original stored campaign has a positive long identity. Zero is
+    // reserved for configuration creation, not a campaign eligible to grant.
+    public sealed record Activity(long Id,string Name,bool Enabled,DateTimeOffset StartUtc,DateTimeOffset? EndUtc,
         Scope ClaimScope,Gift? NewCharacterGift,Gift? ExistingCharacterGift)
     {
-        public static Activity Disabled => new(Guid.Empty,false,DateTimeOffset.UnixEpoch,null,Scope.PerCharacter,null,null);
+        public static Activity Disabled => new(0,"",false,DateTimeOffset.UnixEpoch,null,Scope.PerCharacter,null,null);
     }
 
-    // Stable activity identity is independent of editable text, reward contents
-    // and dates. An account claim has no character-scoped identity. A role
-    // claim includes its actual recorded creation marker to detect stale rows.
-    // This is a candidate internal identity, not a Gitee database schema.
-    public sealed record ClaimKey(Guid ActivityId,Scope Scope,string AccountId,int CharacterId,long Created);
+    // Gitee's durable uniqueness is (campaign, scope); the scope string
+    // is account:<account> or character:<id>. Creation time authenticates
+    // the recipient snapshot but is not a different claim key.
+    public sealed record ClaimKey(long CampaignId,string ScopeKey);
+    public sealed record Receipt(ClaimKey Key,int RecipientCharacterId,ReceiptState State);
     public sealed record DeliveryPlan(ClaimKey Claim,int CharacterId,string AccountId,long Created,
         Cohort Cohort,Gift Gift);
     public sealed record Decision(Status Status,DeliveryPlan? Plan=null);
 
+    // The reference web operation defaults an unspecified start to server
+    // time. Its storage records Unix milliseconds. No clock is read here;
+    // the caller explicitly supplies the same trusted time.
+    public static Window? PrepareWindow(DateTimeOffset? requestedStart,DateTimeOffset? requestedEnd,DateTimeOffset now)
+    {
+        var start=DateTimeOffset.FromUnixTimeMilliseconds((requestedStart??now).ToUnixTimeMilliseconds());
+        var end=requestedEnd is {} e?DateTimeOffset.FromUnixTimeMilliseconds(e.ToUnixTimeMilliseconds()):(DateTimeOffset?)null;
+        return end is {} stop&&stop<=start?null:new(start,end);
+    }
+
     private static bool ValidGift(Gift? gift)
     {
-        if(gift==null||string.IsNullOrWhiteSpace(gift.Title)||gift.Title.Length>40||gift.Title.Any(char.IsControl)||
-           gift.Body==null||gift.Gold is <0 or >int.MaxValue||gift.Attachments==null)return false;
-        if(gift.Gold==0&&gift.Attachments.Count==0&&string.IsNullOrWhiteSpace(gift.Body))return false;
-        var templates=new HashSet<long>();
+        if(gift==null||gift.Title==null||gift.Title.Length>60||gift.Title.Any(char.IsControl)||
+           gift.Body==null||gift.Body.Length>480||gift.Gold is <0 or >2_000_000_000L||
+           gift.Attachments==null||gift.Enabled&&(string.IsNullOrWhiteSpace(gift.Title)||string.IsNullOrWhiteSpace(gift.Body)))
+            return false;
         foreach(var item in gift.Attachments)
         {
-            // Match the current original GM grant scalar constraints; this is
-            // not a catalog/stack/instance validity check or a grant.
+            // Structural scalars only. The current core's temporary combat
+            // identifiers cannot be granted. Template existence, supported
+            // instances, real stack capacity and the reference 30-grid
+            // attachment limit require later catalog-aware validation.
             if(item==null||item.ItemId<=0||item.ItemId>=uint.MaxValue||
                item.ItemId is >=490840000 and <=490851474||
-               item.Count is <1 or >int.MaxValue||!templates.Add(item.ItemId))return false;
+               item.Count is <1 or >int.MaxValue)return false;
         }
         return true;
     }
 
-    private static bool WholeSecond(DateTimeOffset time)=>time.UtcTicks%TimeSpan.TicksPerSecond==0;
-
     private static bool ValidActivity(Activity a)=>
-        a.Id!=Guid.Empty&&a.ClaimScope is (Scope.PerCharacter or Scope.PerAccount)&&
-        a.StartUtc> DateTimeOffset.UnixEpoch&&WholeSecond(a.StartUtc)&&
-        (a.EndUtc==null||a.EndUtc.Value>a.StartUtc&&WholeSecond(a.EndUtc.Value))&&
-        ValidGift(a.NewCharacterGift)&&ValidGift(a.ExistingCharacterGift);
+        a.Id>0&&!string.IsNullOrWhiteSpace(a.Name)&&a.Name.Length<=60&&
+        a.ClaimScope is (Scope.PerCharacter or Scope.PerAccount)&&
+        (a.EndUtc==null||a.EndUtc.Value>a.StartUtc)&&
+        ValidGift(a.NewCharacterGift)&&ValidGift(a.ExistingCharacterGift)&&
+        (a.NewCharacterGift!.Enabled||a.ExistingCharacterGift!.Enabled);
 
-    private static bool ValidReceipt(ClaimKey claim)=>
-        claim.Scope switch
+    private static string RoleScope(int role)=>"character:"+role.ToString(CultureInfo.InvariantCulture);
+    private static string AccountScope(string account)=>"account:"+account;
+
+    private static bool TryReceiptScope(Receipt receipt,out Scope scope)
+    {
+        scope=Scope.PerCharacter;
+        if(receipt==null||receipt.Key==null||receipt.Key.CampaignId<=0||receipt.Key.ScopeKey==null||
+           receipt.RecipientCharacterId is <1 or >65535||
+           receipt.State is not (ReceiptState.Pending or ReceiptState.Delivered or ReceiptState.Failed))return false;
+        var key=receipt.Key.ScopeKey;
+        if(key.StartsWith("account:",StringComparison.Ordinal)&&key.Length>8)
         {
-            Scope.PerAccount=>claim.CharacterId==0&&claim.Created==0,
-            Scope.PerCharacter=>claim.CharacterId is >=1 and <=65535&&claim.Created>0,
-            _=>false
-        };
+            scope=Scope.PerAccount;return true;
+        }
+        return key==RoleScope(receipt.RecipientCharacterId);
+    }
 
     /// <summary>
-    /// caller must supply all current roles of the selected account from an
-    /// authoritative roster and all durable claims relevant to this activity.
-    /// It must recheck the authoritative roster, activity revision, receipts
-    /// and inventory/mail constraints before any future commit. No persistence
-    /// or game-session state is consulted by this method.
+    /// Caller must supply all current roles from the same authoritative
+    /// account and the complete durable receipt list for this campaign.
+    /// Future execution must recheck ownership, current TownReady state,
+    /// activity revision, receipt reservation and validated native
+    /// mail/instance/stack limits in an atomic commit. No I/O occurs here.
     /// </summary>
     public static Decision Evaluate(Activity? activity,CharRow? selected,
-        IReadOnlyList<CharRow>? authoritativeAccountRoster,IReadOnlyCollection<ClaimKey>? existingClaims,
+        IReadOnlyList<CharRow>? authoritativeAccountRoster,IReadOnlyCollection<Receipt>? existingClaims,
         DateTimeOffset now)
     {
         if(activity==null||!activity.Enabled)return new(Status.Disabled);
         if(!ValidActivity(activity))return new(Status.InvalidConfiguration);
-        // README describes roles created before or after the start and
-        // an activity window. Exact equality/endpoint ordering is not
-        // independently verified; stage one grants nothing at those edges.
-        if(now<=activity.StartUtc||activity.EndUtc is {} ends&&now>=ends)
+        // Verified reference: inclusive start, exclusive nullable end.
+        if(now<activity.StartUtc||activity.EndUtc is {} ends&&now>=ends)
             return new(Status.OutsideWindow);
-        if(selected==null||selected.Id is <1 or >65535||string.IsNullOrEmpty(selected.AccountId)||
+        if(selected==null||selected.Id is <1 or >65535||string.IsNullOrWhiteSpace(selected.AccountId)||
            authoritativeAccountRoster==null||authoritativeAccountRoster.Count==0)
             return new(Status.UnknownRecipient);
         var roster=authoritativeAccountRoster;
@@ -98,40 +121,49 @@ public static class GiteeLoginGiftPlanner
            roster.Select(r=>r.Id).Distinct().Count()!=roster.Count)
             return new(Status.UnknownRecipient);
         var authoritative=roster.SingleOrDefault(r=>r.Id==selected.Id);
-        if(authoritative==null||!string.Equals(authoritative.AccountId,selected.AccountId,StringComparison.Ordinal))
-            return new(Status.UnknownRecipient);
-        long created=CharStore.GetCreated(authoritative);
-        long nowSecond=now.ToUnixTimeSeconds();
+        if(authoritative==null)return new(Status.UnknownRecipient);
+        long created=CharStore.GetCreated(authoritative),nowSecond=now.ToUnixTimeSeconds();
         if(created<=0||created>nowSecond||CharStore.GetCreated(selected)!=created)
             return new(Status.UnknownCreationTime);
         long classified=created;
         if(activity.ClaimScope==Scope.PerAccount)
         {
-            // Every currently known role is needed to establish the first
-            // character's creation time. Unknown/bad rows are not assumed old.
+            // Exactly classify by the known oldest character of the account.
+            // Missing or future creation times are not assumed old.
             var dates=roster.Select(CharStore.GetCreated).ToArray();
             if(dates.Any(d=>d<=0||d>nowSecond))return new(Status.UnknownCreationTime);
             classified=dates.Min();
         }
-        long boundary=activity.StartUtc.ToUnixTimeSeconds();
-        if(classified==boundary)return new(Status.CreationBoundaryUnconfirmed);
-        var cohort=classified>boundary?Cohort.NewCharacter:Cohort.ExistingCharacter;
-        if(existingClaims==null)return new(Status.ReceiptConflict);
-        // A changed claim scope is not a new activity. Until scope migration is
-        // explicitly defined, do not let a prior claim be bypassed by changing
-        // mode or a stale/reused character identity.
-        var key=activity.ClaimScope==Scope.PerAccount
-            ?new ClaimKey(activity.Id,Scope.PerAccount,selected.AccountId,0,0)
-            :new ClaimKey(activity.Id,Scope.PerCharacter,selected.AccountId,selected.Id,created);
-        if(existingClaims.Any(c=>c==null))return new(Status.ReceiptConflict);
-        foreach(var claim in existingClaims.Where(c=>c.ActivityId==activity.Id&&c.AccountId==selected.AccountId))
+        var cohort=classified>=activity.StartUtc.ToUnixTimeSeconds()?Cohort.NewCharacter:Cohort.ExistingCharacter;
+        var source=cohort==Cohort.NewCharacter?activity.NewCharacterGift!:activity.ExistingCharacterGift!;
+        if(!source.Enabled)return new(Status.CohortDisabled);
+        if(existingClaims==null||existingClaims.Any(c=>c==null||c.Key==null))
+            return new(Status.ReceiptConflict);
+        var key=new ClaimKey(activity.Id,activity.ClaimScope==Scope.PerAccount?AccountScope(selected.AccountId):RoleScope(selected.Id));
+        var campaignClaims=existingClaims.Where(c=>c.Key.CampaignId==activity.Id).ToArray();
+        // The reference allows scope changes without migrating old receipts.
+        // We intentionally reject a changed scope after any reservation,
+        // because otherwise the new key could issue assets a second time.
+        var seen=new HashSet<ClaimKey>();
+        foreach(var claim in campaignClaims)
         {
-            if(!ValidReceipt(claim)||claim.Scope!=key.Scope||
-               key.Scope==Scope.PerCharacter&&claim.CharacterId==key.CharacterId&&claim.Created!=created)
+            if(!TryReceiptScope(claim,out var scope)||scope!=activity.ClaimScope||!seen.Add(claim.Key))
                 return new(Status.ReceiptConflict);
         }
-        if(existingClaims.Contains(key))return new(Status.AlreadyReceived);
-        var source=cohort==Cohort.NewCharacter?activity.NewCharacterGift!:activity.ExistingCharacterGift!;
+        var previous=campaignClaims.SingleOrDefault(c=>c.Key==key);
+        if(previous!=null)
+        {
+            if(previous.State==ReceiptState.Delivered)return new(Status.AlreadyReceived);
+            if(previous.State==ReceiptState.Pending)
+            {
+                // Same-owner pending reservation may resume its original
+                // idempotent command, not build a new delivery from edited
+                // contents. Another account sibling cannot take that seat.
+                return new(previous.RecipientCharacterId==selected.Id
+                    ?Status.ResumePendingForFurtherValidation:Status.PendingOtherRecipient);
+            }
+            // Only a recorded failed receipt can be reserved anew.
+        }
         var copy=source with{Attachments=Array.AsReadOnly(source.Attachments.ToArray())};
         return new(Status.ReadyForFurtherValidation,new(key,selected.Id,selected.AccountId,created,cohort,copy));
     }
