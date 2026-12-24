@@ -1,0 +1,269 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text;
+using System.Threading.Tasks;
+using P=FreshRoot.GiteeLoginGiftPlanner;
+
+namespace FreshRoot;
+
+public sealed partial class GameServer
+{
+    // The ledger is optional in the existing auction/mailbox document. A
+    // default world contains no campaign or gift data and is not migrated.
+    // Internal helpers only: no GM dispatch, remote endpoint or Town hook.
+    private sealed record GmLoginGiftReservation(P.Receipt Receipt,P.DeliveryPlan FrozenPlan,ulong? MailId=null);
+    private sealed record GmLoginGiftLedger(long Revision,long NextCampaignId,
+        P.Activity[] Campaigns,GmLoginGiftReservation[] Reservations)
+    {
+        internal static GmLoginGiftLedger Empty()=>new(0,1,[],[]);
+    }
+
+    private static void ValidateLoginGiftLedger(GmLoginGiftLedger ledger)
+    {
+        if(ledger==null||ledger.Revision<0||ledger.NextCampaignId<=0||
+           ledger.Campaigns==null||ledger.Reservations==null||
+           ledger.Campaigns.Any(a=>a==null||!P.ValidateStoredActivity(a)||a.Id>=ledger.NextCampaignId)||
+           ledger.Campaigns.Select(a=>a.Id).Distinct().Count()!=ledger.Campaigns.Length)
+            throw new InvalidDataException("创号赠送配置账本损坏，未覆盖。");
+        var campaigns=ledger.Campaigns.ToDictionary(a=>a.Id);
+        var seen=new HashSet<P.ClaimKey>();
+        foreach(var reserve in ledger.Reservations)
+        {
+            if(reserve==null||reserve.Receipt==null||reserve.FrozenPlan==null)
+                throw new InvalidDataException("创号赠送领取记录损坏。");
+            var receipt=reserve.Receipt;var plan=reserve.FrozenPlan;
+            if(receipt.Key==null||plan.Claim!=receipt.Key||!seen.Add(receipt.Key)||
+               !campaigns.TryGetValue(receipt.Key.CampaignId,out var campaign)||
+               receipt.State is not(P.ReceiptState.Pending or P.ReceiptState.Delivered or P.ReceiptState.Failed)||
+               (receipt.State==P.ReceiptState.Delivered?reserve.MailId is null or 0:reserve.MailId!=null)||
+               plan.CharacterId is <1 or >65535||receipt.RecipientCharacterId!=plan.CharacterId||
+               string.IsNullOrWhiteSpace(plan.AccountId)||plan.Created<=0||
+               plan.Cohort is not(P.Cohort.NewCharacter or P.Cohort.ExistingCharacter)||plan.Gift==null||!plan.Gift.Enabled)
+                throw new InvalidDataException("创号赠送领取记录无效。");
+            string scope=campaign.ClaimScope==P.Scope.PerAccount?"account:"+plan.AccountId:
+                "character:"+plan.CharacterId.ToString(CultureInfo.InvariantCulture);
+            // A frozen receipt retains the old content when the activity is
+            // edited. Use the same confirmed structural validation, without
+            // rewriting the stored plan or forcing it to current content.
+            var frozen=campaign with{Enabled=true,NewCharacterGift=plan.Gift,ExistingCharacterGift=plan.Gift};
+            if(receipt.Key.ScopeKey!=scope||!P.ValidateStoredActivity(frozen))
+                throw new InvalidDataException("创号赠送领取范围或内容损坏。");
+        }
+    }
+
+    private static P.Gift CopyLoginGift(P.Gift gift)=>gift with{
+        Attachments=Array.AsReadOnly(gift.Attachments.ToArray())};
+    private static P.Activity CopyLoginCampaign(P.Activity campaign)=>campaign with{
+        NewCharacterGift=CopyLoginGift(campaign.NewCharacterGift!),ExistingCharacterGift=CopyLoginGift(campaign.ExistingCharacterGift!)};
+
+    // The native mailbox CAS revision still guards all writes. This
+    // separate ledger revision additionally rejects stale config/claim UI
+    // snapshots without reading or advancing any document CAS cache.
+    private static GmLoginGiftLedger CurrentGiftLedger(AuctionState state)
+    {
+        var ledger=state.LoginGiftLedger??GmLoginGiftLedger.Empty();
+        ValidateLoginGiftLedger(ledger);return ledger;
+    }
+
+    internal JsonElement ReadGiteeLoginGiftLedger()
+    {
+        var saved=_store.PeekNativeDocument("auction-mailbox");
+        if(saved==null)return JsonSerializer.SerializeToElement(GmLoginGiftLedger.Empty());
+        using var wrapper=JsonDocument.Parse(saved);
+        if(wrapper.RootElement.ValueKind!=JsonValueKind.Object)
+            throw new InvalidDataException("邮箱配置无法读取。");
+        if(!wrapper.RootElement.TryGetProperty("LoginGiftLedger",out var value))
+            return JsonSerializer.SerializeToElement(GmLoginGiftLedger.Empty());
+        var ledger=value.Deserialize<GmLoginGiftLedger>()??throw new InvalidDataException("创号赠送账本为空。");
+        ValidateLoginGiftLedger(ledger);
+        return JsonSerializer.SerializeToElement(ledger);
+    }
+
+    private void CommitLoginGiftLedger(AuctionState state,GmLoginGiftLedger next)
+    {
+        ValidateLoginGiftLedger(next);
+        if(state.Pending!=null)throw new InvalidDataException("邮箱仍有待核交易，暂不写入创号赠送账本。");
+        var prior=state.LoginGiftLedger;state.LoginGiftLedger=next;
+        if(!SaveAuctionState(state))
+        {
+            state.LoginGiftLedger=prior;
+            throw new IOException("创号赠送账本未提交；未改变领取名额。");
+        }
+    }
+
+    // Explicit internal configuration operation. A new campaign can only
+    // be saved disabled; enabling an existing config needs its own explicit
+    // confirmation. No deletion/migration of claims is provided.
+    internal async Task<JsonElement> SaveGiteeLoginGiftCampaignAsync(long expectedRevision,P.Activity requested,bool enableConfirmed)
+    {
+        if(requested==null||requested.Id<0||requested.Id==0&&requested.Enabled)
+            throw new InvalidDataException("新赠送活动须先保存为关闭状态。");
+        var state=await EnsureAuctionStateAsync();
+        await _auctionLock.WaitAsync();
+        try
+        {
+            var ledger=CurrentGiftLedger(state);
+            if(ledger.Revision!=expectedRevision)
+                throw new InvalidDataException("创号赠送账本版本已变化，请重新读取。");
+            var prior=requested.Id==0?null:ledger.Campaigns.SingleOrDefault(a=>a.Id==requested.Id);
+            if(requested.Id!=0&&prior==null)throw new InvalidDataException("不存在待更新的赠送活动。");
+            if(requested.Enabled&&prior?.Enabled!=true&&!enableConfirmed)
+                throw new InvalidDataException("需要明确启用赠送活动。");
+            if(prior!=null&&prior.ClaimScope!=requested.ClaimScope&&
+               ledger.Reservations.Any(r=>r.Receipt.Key.CampaignId==prior.Id))
+                throw new InvalidDataException("已有领取账本，不允许直接修改领取范围。");
+            long id=requested.Id==0?ledger.NextCampaignId:requested.Id;
+            var window=P.PrepareWindow(requested.StartUtc,requested.EndUtc,requested.StartUtc)
+                ??throw new InvalidDataException("创号赠送活动时间无效。");
+            var candidate=requested with{Id=id,StartUtc=window.StartUtc,EndUtc=window.EndUtc};
+            if(!P.ValidateStoredActivity(candidate))throw new InvalidDataException("创号赠送活动字段无效。");
+            candidate=CopyLoginCampaign(candidate);
+            // Disabling/editing a draft remains possible even when its
+            // attachment template is not supported by this first integration.
+            if(candidate.Enabled)
+            {
+                if(candidate.NewCharacterGift!.Enabled)_=NativeLoginGiftItems(candidate.NewCharacterGift,null);
+                if(candidate.ExistingCharacterGift!.Enabled)_=NativeLoginGiftItems(candidate.ExistingCharacterGift,null);
+            }
+            var next=ledger with{
+                Revision=checked(ledger.Revision+1),
+                NextCampaignId=requested.Id==0?checked(id+1):ledger.NextCampaignId,
+                Campaigns=ledger.Campaigns.Where(a=>a.Id!=id).Append(candidate).OrderBy(a=>a.Id).ToArray()
+            };
+            CommitLoginGiftLedger(state,next);
+            return JsonSerializer.SerializeToElement(next);
+        }
+        finally{_auctionLock.Release();}
+    }
+
+    // Explicit internal reservation only. No mail is queued, no reward or
+    // wallet is granted, and no automatic Town event invokes this helper.
+    internal async Task<JsonElement> ReserveGiteeLoginGiftAsync(GameSession session,long campaignId,DateTimeOffset now)
+    {
+        if(!CurrentPlayer(session)||session.Phase!="Town"||session.Selected is not {} selected)
+            throw new InvalidDataException("当前角色没有城镇领取资格。");
+        var state=await EnsureAuctionStateAsync();
+        await _auctionLock.WaitAsync();
+        try
+        {
+            if(!CurrentPlayer(session)||session.Phase!="Town"||session.Selected?.Id!=selected.Id||
+               session.Account!=selected.AccountId)
+                throw new InvalidDataException("当前角色已变化。");
+            var current=_store.FindCharacter(selected.Id);
+            if(current==null||current.AccountId!=selected.AccountId||CharStore.GetCreated(current)!=CharStore.GetCreated(selected))
+                throw new InvalidDataException("领取角色归属或创建身份已变化。");
+            var ledger=CurrentGiftLedger(state);
+            var activity=ledger.Campaigns.SingleOrDefault(a=>a.Id==campaignId);
+            var roster=_store.ListCharacters(current.AccountId);
+            var decision=P.Evaluate(activity,current,roster,ledger.Reservations.Select(r=>r.Receipt).ToArray(),now);
+            if(decision.Status!=P.Status.ReadyForFurtherValidation||decision.Plan is not {} plan)
+                return JsonSerializer.SerializeToElement(new{status=decision.Status.ToString(),reserved=false});
+            _=NativeLoginGiftItems(plan.Gift,current);
+            var receipt=new P.Receipt(plan.Claim,plan.CharacterId,P.ReceiptState.Pending);
+            var next=ledger with{Revision=checked(ledger.Revision+1),
+                Reservations=ledger.Reservations.Where(r=>r.Receipt.Key!=receipt.Key).Append(new GmLoginGiftReservation(receipt,plan)).ToArray()};
+            CommitLoginGiftLedger(state,next);
+            return JsonSerializer.SerializeToElement(new{status="Pending",reserved=true,claim=receipt.Key});
+        }
+        finally{_auctionLock.Release();}
+    }
+
+    // Only verified ordinary material templates and the existing textual
+    // or gold-only mailbox forms are supported by this stage. Never infer
+    // an item definition from a numeric identifier, or silently degrade
+    // an equipment/dated/instance-specific grant. One attachment is at
+    // most its actual stack limit; at most 30 resulting grid entries.
+    private static List<(long,long)> NativeLoginGiftItems(P.Gift gift,CharRow? recipient)
+    {
+        // N97's existing PutDStr encodes GB18030 and truncates at 511
+        // bytes. Refuse an overlength body instead of truncating content.
+        if(Encoding.GetEncoding(54936,EncoderFallback.ExceptionFallback,DecoderFallback.ExceptionFallback)
+            .GetByteCount(gift.Body)>511)
+            throw new InvalidDataException("邮件正文超过本版邮件显示字节上限。");
+        var items=new List<(long,long)>();
+        foreach(var item in gift.Attachments)
+        {
+            long cap=CharStore.LoginGiftNativeStackCapacity(item.ItemId);
+            if(cap<=0)throw new InvalidDataException("该活动附件模板尚未验证为普通材料。");
+            if(recipient!=null)cap=Math.Min(cap,CharStore.GmMailChunk(recipient,item.ItemId));
+            if(cap<=0||item.Count<1)throw new InvalidDataException("该活动附件不能按本版背包规则领取。");
+            long parts=(item.Count-1)/cap+1;
+            if(parts>30-items.Count)throw new InvalidDataException("活动邮件附件拆分后超过三十格。");
+            for(long left=item.Count;left>0;)
+            {
+                long take=Math.Min(left,cap);
+                items.Add((item.ItemId,take));left-=take;
+            }
+        }
+        return items;
+    }
+
+    // Explicit internal completion of a previously confirmed reservation.
+    // One CAS transaction publishes the one recipient mailbox entry and the
+    // delivered receipt together. Failed/ambiguous saves leave durable
+    // state authoritative; a stale cached writer cannot overwrite it.
+    internal async Task<JsonElement> CommitGiteeLoginGiftAsync(GameSession session,long campaignId,DateTimeOffset now)
+    {
+        if(!CurrentPlayer(session)||session.Phase!="Town"||session.Selected is not {} selected)
+            throw new InvalidDataException("当前角色没有城镇发放资格。");
+        var state=await EnsureAuctionStateAsync();
+        await _auctionLock.WaitAsync();
+        try
+        {
+            if(!CurrentPlayer(session)||session.Phase!="Town"||session.Selected?.Id!=selected.Id||
+               session.Account!=selected.AccountId)
+                throw new InvalidDataException("当前角色已变化。");
+            var current=_store.FindCharacter(selected.Id);
+            if(current==null||current.AccountId!=selected.AccountId||CharStore.GetCreated(current)!=CharStore.GetCreated(selected))
+                throw new InvalidDataException("领取角色归属或创建身份已变化。");
+            var ledger=CurrentGiftLedger(state);
+            var activity=ledger.Campaigns.SingleOrDefault(a=>a.Id==campaignId);
+            var roster=_store.ListCharacters(current.AccountId);
+            var decision=P.Evaluate(activity,current,roster,ledger.Reservations.Select(r=>r.Receipt).ToArray(),now);
+            if(decision.Status!=P.Status.ResumePendingForFurtherValidation||activity==null)
+                return JsonSerializer.SerializeToElement(new{status=decision.Status.ToString(),delivered=false});
+            string scope=activity.ClaimScope==P.Scope.PerAccount?"account:"+current.AccountId:
+                "character:"+current.Id.ToString(CultureInfo.InvariantCulture);
+            var key=new P.ClaimKey(campaignId,scope);
+            var reservation=ledger.Reservations.Single(r=>r.Receipt.Key==key);
+            var frozen=reservation.FrozenPlan;
+            if(reservation.Receipt.State!=P.ReceiptState.Pending||frozen.CharacterId!=current.Id||
+               frozen.AccountId!=current.AccountId||frozen.Created!=CharStore.GetCreated(current))
+                throw new InvalidDataException("领取名额与当前角色身份不一致。");
+            var items=NativeLoginGiftItems(frozen.Gift,current);
+            if(state.Pending!=null||state.NextId==0||state.NextId>(ulong.MaxValue-30)/1000)
+                throw new InvalidDataException("邮箱存在待核记录或编号空间不足。");
+            ulong beforeId=state.NextId;int beforeCount=state.Mails.Count;
+            JsonElement result;
+            try
+            {
+                var mail=QueueAuctionMail(state,current.Id,current.AccountId,"GM",frozen.Gift.Title,frozen.Gift.Body,
+                    frozen.Gift.Gold,0,items);
+                var delivered=reservation with{Receipt=reservation.Receipt with{State=P.ReceiptState.Delivered},MailId=mail.Id};
+                var next=ledger with{Revision=checked(ledger.Revision+1),
+                    Reservations=ledger.Reservations.Select(r=>r.Receipt.Key==key?delivered:r).ToArray()};
+                result=JsonSerializer.SerializeToElement(new{status="Delivered",delivered=true,mailId=mail.Id.ToString(CultureInfo.InvariantCulture)});
+                CommitLoginGiftLedger(state,next);
+            }
+            catch
+            {
+                if(state.Mails.Count>beforeCount)state.Mails.RemoveRange(beforeCount,state.Mails.Count-beforeCount);
+                state.NextId=beforeId;throw;
+            }
+            // No notification or automatic game action is exposed in this stage.
+            return result;
+        }
+        finally{_auctionLock.Release();}
+    }
+}
+
+public sealed partial class CharStore
+{
+    internal static long LoginGiftNativeStackCapacity(long item)=>
+        PlainSortMaterial(item)?StackCapacity(item):0;
+}

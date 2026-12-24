@@ -72,12 +72,12 @@ public static class GiteeLoginGiftPlanner
         return true;
     }
 
-    private static bool ValidActivity(Activity a)=>
+    internal static bool ValidateStoredActivity(Activity a)=>
         a.Id>0&&!string.IsNullOrWhiteSpace(a.Name)&&a.Name.Length<=60&&
         a.ClaimScope is (Scope.PerCharacter or Scope.PerAccount)&&
         (a.EndUtc==null||a.EndUtc.Value>a.StartUtc)&&
         ValidGift(a.NewCharacterGift)&&ValidGift(a.ExistingCharacterGift)&&
-        (a.NewCharacterGift!.Enabled||a.ExistingCharacterGift!.Enabled);
+        (!a.Enabled||a.NewCharacterGift!.Enabled||a.ExistingCharacterGift!.Enabled);
 
     private static string RoleScope(int role)=>"character:"+role.ToString(CultureInfo.InvariantCulture);
     private static string AccountScope(string account)=>"account:"+account;
@@ -108,7 +108,7 @@ public static class GiteeLoginGiftPlanner
         DateTimeOffset now)
     {
         if(activity==null||!activity.Enabled)return new(Status.Disabled);
-        if(!ValidActivity(activity))return new(Status.InvalidConfiguration);
+        if(!ValidateStoredActivity(activity))return new(Status.InvalidConfiguration);
         // Verified reference: inclusive start, exclusive nullable end.
         if(now<activity.StartUtc||activity.EndUtc is {} ends&&now>=ends)
             return new(Status.OutsideWindow);
