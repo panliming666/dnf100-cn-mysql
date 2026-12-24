@@ -18,8 +18,14 @@ public sealed partial class CharStore
 
     private static (int Account,int Character) ReadSongCounts(AdventureAccount account, JsonObject state, string week)
     {
+        string? stamp=state[SongWeekKey] is JsonValue date && date.TryGetValue<string>(out var saved)
+            ? saved : null;
+        // A future account OR character anchor must not open another earning
+        // period. Both native limit displays show no newly available income.
+        if(string.CompareOrdinal(account.SongWeek,week)>0 || string.CompareOrdinal(stamp,week)>0)
+            return (AccountSongCap,CharacterSongCap);
         int a=account.SongWeek==week ? Math.Clamp(account.SongEarned,0,AccountSongCap) : 0;
-        int c=state[SongWeekKey] is JsonValue date && date.TryGetValue<string>(out var stamp) && stamp==week &&
+        int c=stamp==week &&
             state[SongEarnedKey] is JsonValue count && count.TryGetValue<int>(out int value)
             ? Math.Clamp(value,0,CharacterSongCap) : 0;
         return (a,c);
@@ -62,9 +68,14 @@ public sealed partial class CharStore
 
     private int SongAmount(CharRow row,JsonObject state,AdventureAccount account,string week,int amount)
     {
-        var used=ReadSongCounts(account,state,week);
+        int quota=SongQuota(ReadSongCounts(account,state,week),amount);
+        return quota==0?0:Math.Min(quota,SpaceForSongs(row,account));
+    }
+
+    private static int SongQuota((int Account,int Character) used,int amount)
+    {
         int remaining=Math.Min(AccountSongCap-used.Account,CharacterSongCap-used.Character);
-        return Math.Min(Math.Min(remaining,Math.Max(0,amount)),SpaceForSongs(row,account));
+        return Math.Min(remaining,Math.Max(0,amount));
     }
 
     private static AdventureAccount BookSongs(AdventureAccount account,JsonObject state,string week,int count)
