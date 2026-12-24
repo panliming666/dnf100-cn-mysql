@@ -21,15 +21,23 @@ public sealed partial class CharStore
     private static bool HarlemPass(long item) =>
         item is 10306648 or 490703078 or 490704555 or 490013703 or 490013878 or 490704554 or 490013877;
 
+    // Admission and extra-count tickets use the same server day. Missing or
+    // older stamps migrate normally, but a future stamp is never a reset.
+    private static bool TryDaybreakUsage(JsonObject root,string day,out int spent,out int extra)
+    {
+        int comparison=string.CompareOrdinal(root["daybreak_day"]?.GetValue<string>(),day);
+        spent=comparison>=0?ReadCount(root,"daybreak_spent"):0;
+        extra=comparison>=0?ReadCount(root,"daybreak_extra"):0;
+        return comparison<=0;
+    }
+
     // Work on an uncommitted state. If route, fatigue or inventory checks
     // reject the request, the caller discards the counter together with costs.
     private static string? SpendDaybreakEntry(string state, DateTimeOffset now)
     {
         var root = JsonNode.Parse(state)!.AsObject();
         var day = DungeonCountsDay(now);
-        bool same = root["daybreak_day"]?.GetValue<string>() == day;
-        int spent = same ? ReadCount(root,"daybreak_spent") : 0;
-        int extra = same ? ReadCount(root,"daybreak_extra") : 0;
+        if(!TryDaybreakUsage(root,day,out int spent,out int extra))return null;
         if (spent == int.MaxValue || spent >= DaybreakBase + (long)extra) return null;
         root["daybreak_day"] = day;
         root["daybreak_spent"] = spent + 1;
@@ -39,20 +47,25 @@ public sealed partial class CharStore
 
     private CharRow? AddDaybreakEntry(CharRow row, ushort slot, DateTimeOffset now)
     {
+        var state=PlanAddDaybreakEntry(row,slot,now);
+        return state==null?null:CommitCharacterState(row,state);
+    }
+
+    internal static string? PlanAddDaybreakEntry(CharRow row,ushort slot,DateTimeOffset now)
+    {
         // [minimum level] 1, [cool time] 10000, [add crackofdaybreak dungeon enter count] 1.
         if (row.Level < 1) return null;
         var root = PrepareBagRemoval(row,[(0u,slot,DaybreakExtra,1L)],out var remaining);
         if (root == null || (root["daybreak_ticket_after"]?.GetValue<long>() ?? 0) >
                 now.ToUnixTimeMilliseconds()) return null;
         var day = DungeonCountsDay(now);
-        bool same = root["daybreak_day"]?.GetValue<string>() == day;
-        int extra = same ? ReadCount(root,"daybreak_extra") : 0;
+        if(!TryDaybreakUsage(root,day,out int spent,out int extra))return null;
         if (extra >= int.MaxValue - DaybreakBase) return null;
-        root["daybreak_spent"] = same ? ReadCount(root,"daybreak_spent") : 0;
+        root["daybreak_spent"] = spent;
         root["daybreak_day"] = day;
         root["daybreak_extra"] = extra + 1;
         root["daybreak_ticket_after"] = now.AddMilliseconds(10000).ToUnixTimeMilliseconds();
-        return CommitCharacterState(row,WithInventory(root.ToJsonString(),remaining));
+        return WithInventory(root.ToJsonString(),remaining);
     }
 
     // etc/freepassitem.etc, WDM 49. Keep the script ordering within
