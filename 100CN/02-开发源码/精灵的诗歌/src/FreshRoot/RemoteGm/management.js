@@ -58,3 +58,64 @@ el("task-select-all").onchange=event=>{for(const box of document.querySelectorAl
 el("task-complete").onclick=()=>taskEdit("complete");el("task-chain").onclick=()=>taskEdit("chain");el("task-uncomplete").onclick=()=>taskEdit("uncomplete");
 el("task-clear-active").onclick=()=>taskEdit("clear-active");el("task-reset").onclick=()=>taskEdit("reset");
 el("task-history").onclick=()=>run(async()=>{const view=await command("gm-history",rolePayload());print(view);const target=el("task-undo-list");target?.remove();const area=document.createElement("div");area.id="task-undo-list";area.className="actions";for(const record of view.items){const button=document.createElement("button");button.textContent=record.time+" · "+record.label+(record.conflict?"（"+record.conflict+"）":" · 撤销");button.disabled=!!record.conflict;button.dataset.blocked=String(!!record.conflict);button.onclick=()=>{void review("gm-undo",{...rolePayload(),snapshot:record.id});};area.append(button);}el("task-history").parentElement.append(area);});
+
+
+// Use only the existing authenticated, CSRF-checked read command. The cargo
+// projection is one snapshot of the chosen character and its account vault.
+let inventoryView=null,inventoryGeneration=0;
+const inventoryContainers={bag:"背包",worn:"穿戴",personal:"个人仓库",shared:"账号金库"};
+function clearInventory(message="请选择角色后读取物品。此页面仅查询，不修改存档。"){
+  inventoryGeneration++;
+  inventoryView=null;
+  el("inventory-status").textContent=message;
+  el("inventory-rows").replaceChildren();
+  el("inventory-capacity").textContent="";
+  el("inventory-empty").hidden=true;
+  el("inventory-details").hidden=true;
+  el("inventory-filter").value="";
+}
+function inventoryValue(value){return value===null||value===undefined?"—":typeof value==="number"&&!Number.isSafeInteger(value)?"超出精确整数范围":String(value);}
+function renderInventory(){
+  if(!inventoryView)return;
+  const kind=el("inventory-container").value,data=inventoryView.data;
+  const query=el("inventory-filter").value.trim(),items=data[kind];
+  const matches=items.filter(item=>!query||String(item.item).includes(query)||String(item.slot).includes(query));
+  const capacity=kind==="personal"?data.size:kind==="shared"?data.capacity:null;
+  el("inventory-capacity").textContent=inventoryContainers[kind]+" · "+items.length+" 条物品记录"+(capacity===null||capacity===undefined?"":" / 容量 "+inventoryValue(capacity))+" · 显示 "+matches.length+" 项";
+  el("inventory-rows").replaceChildren(...matches.map(item=>{
+    const row=document.createElement("tr");
+    // Protection is defined by the existing projection only on bag entries;
+    // other containers have no equivalent per-row protection fact here.
+    const protection=kind==="bag"?(item.protect===true?"受保护":item.protect===false?"未标记":"—"):"—";
+    for(const value of [item.slot,item.item,item.count,kind==="bag"?item.level:null,protection]){
+      const cell=document.createElement("td");
+      cell.textContent=inventoryValue(value);
+      row.append(cell);
+    }
+    return row;
+  }));
+  el("inventory-empty").hidden=matches.length>0;
+  el("inventory-details").hidden=false;
+}
+async function loadInventory(){
+  clearInventory("正在读取所选角色的物品…");
+  if(!selected||!csrf){clearInventory();return;}
+  const target={characterId:selected.characterId,accountId:selected.accountId,name:selected.name};
+  const generation=inventoryGeneration,session=csrf;
+  try{
+    const result=await command("gm-panel",{characterId:target.characterId,panel:"cargo"});
+    if(generation!==inventoryGeneration||session!==csrf||
+      selected?.characterId!==target.characterId||selected?.accountId!==target.accountId)return;
+    const data=result?.data;
+    if(result?.panel!=="cargo"||!data||!Object.keys(inventoryContainers).every(kind=>Array.isArray(data[kind])))throw new Error("物品查询结果不完整，请重新读取。");
+    inventoryView={target,data};
+    el("inventory-status").textContent=target.name+" · "+target.accountId+" · #"+target.characterId+" · 当前查询快照（仅查询）";
+    renderInventory();
+  }catch(error){
+    if(generation===inventoryGeneration)clearInventory("读取物品失败，请核对角色状态后重试。");
+    throw error;
+  }
+}
+el("inventory-refresh").onclick=()=>run(loadInventory);
+el("inventory-container").onchange=renderInventory;
+el("inventory-filter").oninput=renderInventory;
