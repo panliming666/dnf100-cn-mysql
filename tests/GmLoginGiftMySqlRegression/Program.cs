@@ -152,6 +152,18 @@ try
         "missing campaign ledger reads default disabled without creating mailbox data");
     Check(Status(await Reserve(game,s,999))=="Disabled"&&Mailbox()==null&&Fingerprint()==empty,
         "default world explicit evaluation never writes or sends mail");
+    var heartbeat=typeof(GameServer).GetMethod("MaybeGiteeLoginGiftAfterHeartbeatAsync",instance)!;
+    Task Pulse(GameServer g,GameSession recipient)=>(Task)heartbeat.Invoke(g,[recipient])!;
+    var auctionGate=(SemaphoreSlim)typeof(GameServer).GetField("_auctionLock",instance)!.GetValue(game)!;
+    // With the default empty hint an otherwise ready heartbeat cannot
+    // wait on the already-held native mailbox lock or create a record.
+    s.BackpackInitSent=true;
+    await auctionGate.WaitAsync();
+    try{await Pulse(game,s).WaitAsync(TimeSpan.FromSeconds(1));}
+    finally{auctionGate.Release();}
+    Check(Fingerprint()==empty&&Mailbox()==null&&s.Stream!.Length==0,
+        "default ready heartbeat adds no mailbox lock, read/write mutation or alarm");
+    s.BackpackInitSent=false;
     Check(await Reject(()=>Save(game,draft with{Enabled=true},true))&&Fingerprint()==empty,
         "cannot create enabled campaign directly");
     var saved=await Save(game,draft);
@@ -313,6 +325,103 @@ try
     var cleanStore=Open();var cleanGame=NewGame(cleanStore);var cleanSession=Session(cleanGame,cleanStore,cleanStore.FindCharacter(a.Id)!);
     Check(Status(await Deliver(cleanGame,cleanSession,collisionId))=="Delivered","valid unique mail id completes same frozen reservation");
 
+
+    // Stage3: only a trusted explicit enable and ready heartbeat may deliver.
+    // Isolate this scenario from previously verified enabled Stage2 campaigns.
+    foreach(var c in Read(cleanGame).GetProperty("Campaigns").EnumerateArray().ToArray())
+    {
+        var configured=c.Deserialize<P.Activity>()!;
+        if(configured.Enabled)await Save(cleanGame,configured with{Enabled=false});
+    }
+    async Task<long> AutoCampaign(GameServer g,string name,DateTimeOffset from,DateTimeOffset? until)
+    {
+        var template=new P.Activity(0,name,false,from,until,P.Scope.PerAccount,
+            new(true,"合成登录赠送","测试文字",0,[]),new(true,"合成旧角色赠送","测试文字",0,[]));
+        var view=await Save(g,template);
+        long n=view.GetProperty("Campaigns").EnumerateArray().Max(c=>c.GetProperty("Id").GetInt64());
+        await Save(g,template with{Id=n,Enabled=true},true);return n;
+    }
+    long automaticId=await AutoCampaign(cleanGame,"已确认合成自动活动",start,null);
+    long futureId=await AutoCampaign(cleanGame,"未来活动",DateTimeOffset.UtcNow.AddDays(1),null);
+    long expiredId=await AutoCampaign(cleanGame,"过期活动",start,DateTimeOffset.UtcNow.AddSeconds(-1));
+    // Same production ready helper invoked by case1715 after entry sync;
+    // actual protocol client remains a separate acceptance item.
+    var ready=cleanSession;
+    string staged=Fingerprint();long beforeAlarm=ready.Stream!.Length;
+    await Pulse(cleanGame,ready);
+    Check(Fingerprint()==staged&&ready.Stream.Length==beforeAlarm,
+        "no automatic delivery before ordinary backpack initialization");
+    ready.BackpackInitSent=true;ready.EntryQuestSyncPending=true;
+    await Pulse(cleanGame,ready);
+    ready.EntryQuestSyncPending=false;ready.TownAvatarRefreshPending=true;
+    await Pulse(cleanGame,ready);
+    ready.TownAvatarRefreshPending=false;ready.NeedTownAvatarResend=true;
+    await Pulse(cleanGame,ready);
+    ready.NeedTownAvatarResend=false;ready.ChannelEntryAreaPending=true;
+    await Pulse(cleanGame,ready);
+    ready.ChannelEntryAreaPending=false;ready.Phase="Dungeon";
+    await Pulse(cleanGame,ready);
+    ready.Phase="Town";ready.SpecialRunKind=8;
+    await Pulse(cleanGame,ready);ready.SpecialRunKind=0;
+    Check(Fingerprint()==staged&&ready.Stream.Length==beforeAlarm,
+        "entry quest, avatar, reconnect, dungeon and special run readiness all fail closed");
+    var online=(ConcurrentDictionary<int,GameSession>)typeof(GameServer).GetField("_online",instance)!.GetValue(cleanGame)!;
+    var replacement=Session(cleanGame,cleanStore,cleanStore.FindCharacter(a.Id)!);
+    replacement.BackpackInitSent=true;online[a.Id]=replacement;
+    await Pulse(cleanGame,ready);
+    Check(Fingerprint()==staged&&ready.Stream.Length==beforeAlarm,
+        "replaced otherwise-ready socket cannot reserve or deliver");
+    bool ReceiptFor(GameServer g,long campaign,int who)=>Receipts(g).Any(r=>
+        r.GetProperty("Receipt").GetProperty("Key").GetProperty("CampaignId").GetInt64()==campaign&&
+        r.GetProperty("Receipt").GetProperty("RecipientCharacterId").GetInt32()==who&&
+        r.GetProperty("Receipt").GetProperty("State").GetInt32()==(int)P.ReceiptState.Delivered);
+    int beforeAuto=MailCount();long beforeAutoWorld=Revision();long newAlarm=replacement.Stream!.Length;
+    Fault("CREATE TRIGGER audit_gift_heartbeat_reject BEFORE UPDATE ON cn100_documents FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='synthetic heartbeat gift rejection';");
+    try
+    {
+        await Pulse(cleanGame,replacement);
+        Check(Fingerprint()==staged&&MailCount()==beforeAuto&&replacement.Stream.Length==newAlarm,
+            "automatic reservation SQL refusal creates no receipt, letter or notification");
+    }
+    finally{Fault("DROP TRIGGER IF EXISTS audit_gift_heartbeat_reject;");}
+    // Retry is only offered after the real monotonic two-second throttle.
+    await Task.Delay(2100);
+    await Task.WhenAll(Pulse(cleanGame,replacement),Pulse(cleanGame,replacement));
+    Check(MailCount()==beforeAuto+1&&ReceiptFor(cleanGame,automaticId,a.Id)&&
+        !ReceiptFor(cleanGame,futureId,a.Id)&&!ReceiptFor(cleanGame,expiredId,a.Id)&&Revision()==beforeAutoWorld,
+        "true native MySQL readiness delivers one active campaign only, not future or expired");
+    Check(replacement.Stream.Length>newAlarm&&ready.Stream.Length==beforeAlarm,
+        "confirmed persisted automatic mail publishes existing alarm to current session only");
+    string autoDone=Fingerprint();long deliveredAlarm=replacement.Stream.Length;
+    await Pulse(cleanGame,replacement);
+    Check(Fingerprint()==autoDone&&replacement.Stream.Length==deliveredAlarm,
+        "rapid repeat heartbeat adds neither duplicate mailbox transaction nor second alert");
+    var siblingReady=Session(cleanGame,cleanStore,cleanStore.FindCharacter(sibling.Id)!);
+    siblingReady.BackpackInitSent=true;
+    await Pulse(cleanGame,siblingReady);
+    Check(Fingerprint()==autoDone&&!ReceiptFor(cleanGame,automaticId,sibling.Id),
+        "same-account sibling cannot receive an already-delivered account campaign");
+    // New server instance loads its hint as part of the existing select
+    // mailbox read. Role selection itself never delivers anything.
+    var coldStore=Open();var coldGame=NewGame(coldStore);
+    var coldSession=Session(coldGame,coldStore,coldStore.FindCharacter(foreign.Id)!);
+    coldSession.BackpackInitSent=true;
+    await Pulse(coldGame,coldSession);
+    Check(Fingerprint()==autoDone,"cold uninitialized automation never opens an extra native document");
+    var selectAlarm=typeof(GameServer).GetMethod("SelectMailboxAlarmAsync",instance)!;
+    await (Task)selectAlarm.Invoke(coldGame,[coldSession.Stream!,coldSession])!;
+    Check(MailCount()==beforeAuto+1&&!ReceiptFor(coldGame,automaticId,foreign.Id),
+        "existing mailbox selection initializes hint but does not deliver");
+    long coldAlarm=coldSession.Stream!.Length;
+    await Pulse(coldGame,coldSession);
+    Check(MailCount()==beforeAuto+2&&ReceiptFor(coldGame,automaticId,foreign.Id)&&coldSession.Stream.Length>coldAlarm,
+        "cold-reopened other authorized account receives once after ready heartbeat");
+    var reopenedAuto=NewGame(Open());string reopenedAutoFingerprint=Fingerprint();
+    Check(ReceiptFor(reopenedAuto,automaticId,a.Id)&&ReceiptFor(reopenedAuto,automaticId,foreign.Id)&&
+        Fingerprint()==reopenedAutoFingerprint,"both automatic receipts survive independent database reopen");
+    int mailWithAuto=MailCount();
+    Check(mailWithAuto==3,"one existing letter plus exactly two automatic account letters");
+
     // A corrupt optional gift field must not break the ordinary mailbox nor
     // be silently replaced or erased by an unrelated existing mail action.
     RewriteMailbox("UPDATE cn100_documents SET payload=JSON_SET(payload,'$.LoginGiftLedger',CAST(@opaque AS JSON)),revision=revision+1 WHERE document_key='auction-mailbox'",
@@ -320,14 +429,14 @@ try
     var malformedStore=Open();var malformedGame=NewGame(malformedStore);
     string opaque=Mailbox()!["LoginGiftLedger"]!.ToJsonString(),malformed=Fingerprint();
     _=await malformedGame.GmListInboxAsync(a.Id);
-    Check(Fingerprint()==malformed&&MailCount()==1,"ordinary inbox can read with unknown opaque gift ledger");
+    Check(Fingerprint()==malformed&&MailCount()==mailWithAuto,"ordinary inbox can read with unknown opaque gift ledger");
     bool badRead=false;
     try{_=Read(malformedGame);}catch(TargetInvocationException ex)when(ex.InnerException is InvalidDataException){badRead=true;}
     Check(badRead&&await Reject(()=>Save(malformedGame,draft,revision:0))&&Fingerprint()==malformed,
         "gift read and write reject present malformed opaque ledger rather than replacing it");
     var ordinary=typeof(GameServer).GetMethod("GmSendMailBatchAsync",instance)!;
     var oldIds=await (Task<ulong[]>)ordinary.Invoke(malformedGame,[a.Id,a.AccountId,item,1L,0L,"普通合成信","已有普通邮件原路"])!;
-    Check(oldIds.Length==1&&MailCount()==2&&Mailbox()!["LoginGiftLedger"]!.ToJsonString()==opaque,
+    Check(oldIds.Length==1&&MailCount()==mailWithAuto+1&&Mailbox()!["LoginGiftLedger"]!.ToJsonString()==opaque,
         "ordinary existing GM mail writes successfully and preserves opaque malformed gift value");
     RewriteMailbox("UPDATE cn100_documents SET payload=JSON_SET(payload,'$.LoginGiftLedger',CAST('null' AS JSON)),revision=revision+1 WHERE document_key='auction-mailbox'");
     var nullStore=Open();var nullGame=NewGame(nullStore);string nullBefore=Fingerprint();

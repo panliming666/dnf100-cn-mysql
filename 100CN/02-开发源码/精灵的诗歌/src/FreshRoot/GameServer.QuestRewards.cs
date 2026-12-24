@@ -11,6 +11,11 @@ public sealed partial class GameServer
     private async Task FinishRegularQuestAsync(Stream stream, GameSession s, ushort id, ushort choice)
     {
         var before = s.Selected;
+        if(FactionQuests.Question(id) && !AtFactionQuestion(s))
+        {
+            await SendAsync(stream,s,1,34,Packets.Fail(7),"faction-question-context34");
+            return;
+        }
         if (AeternaStory.Episode(id) && (!CurrentPlayer(s) || before.Level<100 ||
             !QuestCatalog.RequirementsMet(before,id) || (id==AeternaStory.Descent && !AeternaStory.AtHarbor(s))))
         {
