@@ -56,6 +56,35 @@ internal static class InventoryAuditCases
             check(store.CommitDisassembly(before,[(ushort)input.Slot],[(3037u,10u)]).Row==null&&store.FindCharacter(row.Id)!.StateJson==before.StateJson,"full reward tab does not destroy source equipment or metadata");
             session.Selected=(CharRow)commit.Invoke(store,[session.Selected,original.StateJson])!;
         });
+        test("legacy rental without a craft marker rejects entire disassembly transaction",()=>{
+            var original=session.Selected!;
+            try
+            {
+                Bag([(9,101011020L,1L),(10,401000097L,1L)]);
+                var before=Seed(root=>{
+                    root.Remove("equipment_craft");
+                    root.Remove("sort_lock");
+                    root.Remove("inventory_locks");
+                    root.Remove("equipment_lock");
+                });
+                var baseline=CharStore.GetInventory(before).ToArray();
+                var xp=store.JourneyDismantledTotal(account);
+                foreach (var (self,extractor) in new[]{(false,-1),(true,-1),(false,65)})
+                {
+                    var result=store.CommitDisassemblyWithPieces(before,[9,10],[(3037u,10u)],out var pieces,out string reason,self,extractor,1);
+                    var persisted=store.FindCharacter(row.Id)!;
+                    check(result.Row==null&&result.Rewards==null&&pieces.Count==0&&reason.Contains("租赁"),
+                        "rental template rejects the full batch before equipment costs and rewards");
+                    check(persisted.StateJson==before.StateJson&&CharStore.GetInventory(persisted).SequenceEqual(baseline)&&
+                        store.JourneyDismantledTotal(account)==xp,
+                        "mixed selection preserves ordinary gear, rental, materials and progress");
+                }
+            }
+            finally
+            {
+                session.Selected=(CharRow)commit.Invoke(store,[store.FindCharacter(row.Id),original.StateJson])!;
+            }
+        });
         test("native main-bag sorting publishes complete inventory and protobuf confirmation",()=>{
             var body=new byte[]{6,0,0,0,16,0,24,1,32,0};((MemoryStream)session.Stream!).SetLength(0);
             dispatch(session,20,body).GetAwaiter().GetResult();

@@ -15,6 +15,44 @@ public sealed partial class CharStore
         return false;
     }
 
+    // Run the complete selection check on the unchanged snapshot before any
+    // local inventory or expert-job mutation is staged.
+    private static bool ValidateDisassemblyTargets(
+        CharRow expected, IReadOnlyList<ushort> slots, List<(int Slot,long ItemId,long Count)> inv,
+        JsonObject root, out string reason)
+    {
+        int end = Math.Min(64, 40 + GetExpansionExtraSlots(expected));
+        var craft = GetCraftState(expected);
+        foreach (var slot in slots)
+        {
+            if (LockedForCraft(root,slot))
+            { reason="所选装备或所在格已锁定，请先解除锁定。"; return false; }
+            if (craft.TryGetValue(slot,out var status) && inv.Any(i=>i.Slot==slot && i.ItemId==status.Item))
+            {
+                if (status.Fusion!=null)
+                { reason="所选装备已融合，请先分离。"; return false; }
+                if (status.NoDisassembly)
+                { reason="所选装备中含有禁止分解的物品。"; return false; }
+            }
+        }
+        reason = "装备位置或状态已变化，请重新选择。";
+        if (slots.Any(slot => slot < 9 || slot > end ||
+            inv.Count(i => i.Slot == slot) != 1 ||
+            !inv.Any(i => i.Slot == slot && i.Count == 1 && i.ItemId > 0 && i.ItemId <= uint.MaxValue &&
+                EquipmentMetadata.Rarity(i.ItemId) >= 0))) return false;
+
+        // Rental identity is also enforced by the sale and storage paths. An old
+        // save may have lost its per-instance craft marker, so that marker alone
+        // cannot authorize consuming a known rental or grant decomposition loot.
+        if (inv.Any(i => slots.Any(slot => i.Slot == slot) &&
+                         (PcRoomRental.IsRental(i.ItemId) || PrivilegeRentals.Contains(i.ItemId))))
+        {
+            reason = "所选装备中含有不可分解的租赁装备。";
+            return false;
+        }
+        return true;
+    }
+
     // NPC, shortcuts and expert work all use the same inventory transaction.
     // Only an actual self-service request updates the shop and the tutorial.
     public (CharRow Row, List<(ushort Slot,uint ItemId,uint Granted)> Rewards) CommitDisassembly(
@@ -38,25 +76,8 @@ public sealed partial class CharStore
             rewards.Count is 0 or > 255 || (self && extractor >= 0)) return (null,null);
         var inv = GetInventory(expected);
         var root = JsonNode.Parse(expected.StateJson)!.AsObject();
-        int end = Math.Min(64, 40 + GetExpansionExtraSlots(expected));
-        var craft = GetCraftState(expected);
-        foreach (var slot in slots)
-        {
-            if (LockedForCraft(root,slot))
-            { reason="所选装备或所在格已锁定，请先解除锁定。"; return (null,null); }
-            if (craft.TryGetValue(slot,out var status) && inv.Any(i=>i.Slot==slot && i.ItemId==status.Item))
-            {
-                if (status.Fusion!=null)
-                { reason="所选装备已融合，请先分离。"; return (null,null); }
-                if (status.NoDisassembly)
-                { reason="所选装备中含有禁止分解的物品。"; return (null,null); }
-            }
-        }
-        reason = "装备位置或状态已变化，请重新选择。";
-        if (slots.Any(slot => slot < 9 || slot > end ||
-            inv.Count(i => i.Slot == slot) != 1 ||
-            !inv.Any(i => i.Slot == slot && i.Count == 1 && i.ItemId > 0 && i.ItemId <= uint.MaxValue &&
-                EquipmentMetadata.Rarity(i.ItemId) >= 0))) return (null,null);
+        if (!ValidateDisassemblyTargets(expected,slots,inv,root,out reason))
+            return (null,null);
 
         if (self)
         {

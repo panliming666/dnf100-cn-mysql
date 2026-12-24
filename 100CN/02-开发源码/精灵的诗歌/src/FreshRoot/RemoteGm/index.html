@@ -14,11 +14,20 @@
     </section>
     <div id="workspace" hidden>
       <section class="page-head"><div><span class="eyebrow">DNF 100 · 测试环境</span><h1>服务与角色</h1><p id="summary">正在读取服务状态…</p></div><button id="refresh">刷新数据</button></section>
-      <nav class="section-links"><a href="#career-panel">转职与觉醒</a><a href="#task-panel">任务管理</a><a href="#testing-shortcuts">任务券与次数恢复</a></nav>
+      <nav class="section-links"><a href="#inventory-panel">背包与仓库</a><a href="#career-panel">转职与觉醒</a><a href="#task-panel">任务管理</a><a href="#testing-shortcuts">任务券与次数恢复</a></nav>
       <section class="layout">
         <aside class="card"><div class="section-title"><h2>角色列表</h2><span id="role-count"></span></div><label class="search">查找角色或账号<input id="search" type="search" placeholder="角色名、账号或角色编号"></label><div id="roles"></div><p id="empty" hidden>当前还没有角色。创建测试账号后，在游戏内创建角色。</p></aside>
         <div class="main-column">
           <section class="card"><div class="section-title"><div><h2 id="role-name">选择一个角色</h2><p id="role-detail">选择后查看余额、疲劳与在线状态。</p></div><span id="online" class="badge"></span></div><div id="balances" class="stats"></div></section>
+          <section class="card" id="inventory-panel"><div class="section-title"><h2>背包与仓库查询</h2><button id="inventory-refresh">读取物品</button></div>
+            <p id="inventory-status" role="status">请选择角色后读取物品。此页面仅查询，不修改存档。</p>
+            <div class="grid"><label>容器<select id="inventory-container"><option value="bag">背包</option><option value="worn">穿戴</option><option value="personal">个人仓库</option><option value="shared">账号金库</option></select></label><label>查找编号或格位<input id="inventory-filter" type="search" placeholder="物品编号或原始格位"></label></div>
+            <div id="inventory-details" hidden>
+              <p id="inventory-capacity"></p>
+              <div class="table-wrap"><table><thead><tr><th>原始格位</th><th>物品编号</th><th>数量</th><th>强化 / 增幅等级</th><th>保护状态</th></tr></thead><tbody id="inventory-rows"></tbody></table></div>
+              <p id="inventory-empty" hidden>当前容器没有匹配物品。</p>
+            </div>
+          </section>
           <section class="card"><h2>角色调整</h2><p>金币、点券和等级在角色退出到选角界面后修改；疲劳在回城后恢复。</p>
             <form id="adjust-form" class="grid"><label>调整项目<select name="kind"><option value="gold">设置金币</option><option value="cera">设置点券</option><option value="level">设置等级</option><option value="fatigue">恢复全部疲劳</option></select></label><label>目标数值<input name="amount" type="number" min="0" max="2147483647" step="1" required value="0"></label><button class="primary">核对并保存</button></form>
           </section>

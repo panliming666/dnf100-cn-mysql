@@ -13,7 +13,7 @@ async function api(path,body){
   if(!response.ok||!reply.ok)throw new Error(reply.error||"请求未完成，请核对当前状态。");
   return reply;
 }
-function showSession(session){csrf=session?.csrf||"";el("login").hidden=!!session;el("workspace").hidden=!session;el("logout").hidden=!session;el("operator").textContent=session?.username||"";}
+function showSession(session){csrf=session?.csrf||"";if(typeof clearInventory==="function")clearInventory();el("login").hidden=!!session;el("workspace").hidden=!session;el("logout").hidden=!session;el("operator").textContent=session?.username||"";}
 async function command(operation,payload={},requestId){return (await api("/api/command",{operation,payload,...(requestId?{requestId}:{})})).data;}
 function print(value,id=""){el("result").textContent=JSON.stringify(value,null,2);el("request-id").textContent=id?"操作编号 "+id:"";}
 function roleList(){
@@ -27,6 +27,7 @@ function roleList(){
   el("empty").hidden=people.length>0;el("role-count").textContent=people.length+" 个";
 }
 async function loadRole(){
+  if(typeof clearInventory==="function")clearInventory();
   el("balances").replaceChildren();el("role-name").textContent=selected?.name||"选择一个角色";el("role-detail").textContent=selected?selected.accountId+" · 角色 #"+selected.characterId+" · Lv."+selected.level:"选择后查看余额、疲劳与在线状态。";
   el("online").textContent=selected?(selected.online?"在线":"离线"):"";el("online").classList.toggle("live",!!selected?.online);
   if(!selected)return;
