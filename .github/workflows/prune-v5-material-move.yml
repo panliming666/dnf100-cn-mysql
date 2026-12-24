@@ -1,0 +1,24 @@
+name: 清理v5最后已合入功能分支
+on:
+  push:
+    branches: [ci/original-regression-20261224]
+    paths: [.github/workflows/prune-v5-material-move.yml]
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/workflows
+      - run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "c3fa367cb9f25b3f7836e6bc7d680f3e50f6969e"
+          git fetch --depth=2 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = "c3fa367cb9f25b3f7836e6bc7d680f3e50f6969e"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent 0a16fce9a0b8237352404e626e626a073883bf16'
+          test "$(git ls-remote origin refs/heads/feature/native-material-move-merge | cut -f1)" = "0a16fce9a0b8237352404e626e626a073883bf16"
+          git push --atomic --force-with-lease=refs/heads/feature/native-material-move-merge:0a16fce9a0b8237352404e626e626a073883bf16 origin :refs/heads/feature/native-material-move-merge
+          test -z "$(git ls-remote origin refs/heads/feature/native-material-move-merge)"
