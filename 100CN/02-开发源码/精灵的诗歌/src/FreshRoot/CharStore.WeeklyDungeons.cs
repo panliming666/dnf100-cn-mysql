@@ -135,7 +135,7 @@ public sealed partial class CharStore
         Set(15,counters.SiroccoRaidWeekly,counters.SiroccoRaidDaily);
         Set(17,counters.ExileWeekly,counters.ExileDaily);
         Set(19,counters.BlackCrowWeekly,counters.BlackCrowDaily);
-        var challenge=GetSiroccoChallengeState(member,now);
+        var challenge=SiroccoChallengeWeeklyDisplay(GetSiroccoChallengeState(member,now));
         Set(20,challenge.Weekly,challenge.Daily);
         Set(22,0,counters.BlackCrowDaily522);
         Set(23,0,counters.BlackCrowDaily523);
