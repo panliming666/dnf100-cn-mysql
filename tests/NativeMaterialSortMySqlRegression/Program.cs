@@ -100,6 +100,20 @@ try
     var cap=Cap(item);
     Check(Plain(item)&&cap>5&&CharStore.CategoryRange(item).Start==121,
         "fixture uses actual catalog-backed stackable ordinary material");
+    // Exact native Seria gift materials, not a new classification or
+    // capacity rule. Exercise the actual aggregate production predicate,
+    // which includes binding, expiry, separate copies, fixed slots,
+    // equipment, event and MOD exclusions.
+    foreach(long template in new long[]{2680313,2680314,2680328,2680329})
+    {
+        bool plain=Plain(template);
+        long capacity=Cap(template);
+        var range=CharStore.CategoryRange(template);
+        var binding=(string?)typeof(AccountCargoPolicy).GetMethod("Binding",stat,null,[typeof(long)],null)!
+            .Invoke(null,[template]);
+        Check(plain&&capacity==1000&&range.Start==121&&binding=="[free]",
+            $"native Seria {template} plain={plain} cap={capacity} tab={range.Start} binding={binding}");
+    }
     // Use only an existing collection definition whose real template is
     // allowed by the production policy and whose quest is eligible for the
     // synthetic role; do not invent a quest or change its requirements.
