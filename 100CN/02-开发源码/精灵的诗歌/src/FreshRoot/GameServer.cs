@@ -3750,6 +3750,11 @@ public sealed partial class GameServer
 		{
 			if (body.Length is not (6 or 7) || body[0] != 33 || body[1] != 0) break;
 			ushort quest = BitConverter.ToUInt16(body,2);
+            if(FactionQuests.Question(quest))
+            {
+                await HandleFactionQuestionAsync(stream,s,quest,body);
+                break;
+            }
             if(quest is >=6533 and <=6536)
             {
                 await HandleCombatTitleAsync(stream,s,quest,body);
@@ -3808,10 +3813,6 @@ public sealed partial class GameServer
               // separate replay maps 7159/7161 run 124/125 instead.
               if(quest is 3158 or 3187)
                   reached=s.Phase=="Town" && s.Town==39 && s.Area==(quest==3158 ? 0u : 1u);
-              // Both answer lists refer to NPC 331, including the
-              // AT SWORDMAN path. Keep selection on the existing branch.
-              if(quest is 3868 or 3869)
-                  reached=s.Phase=="Town" && s.Town==22 && s.Area==3;
               if(quest==AeternaStory.Descent)
                   reached=CurrentPlayer(s) && AeternaStory.DescentReported(s,body);
               // 3817 is an intermediate substep, not the route ending.
