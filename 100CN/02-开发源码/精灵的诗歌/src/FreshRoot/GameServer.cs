@@ -1311,7 +1311,7 @@ public sealed partial class GameServer
 		}
 		else
 		{
-			outcome = ((srcList != 0 || dstList != 0 || srcSlot == num3) ? MoveFail($"unsupported route {srcList}->{dstList}") : MoveRearrangeItemspace(s, srcSlot, num, num3, value, num2));
+			outcome = ((srcList != 0 || dstList != 0 || srcSlot == num3) ? MoveFail($"unsupported route {srcList}->{dstList}") : MoveRearrangeItemspace(s, srcSlot, num, num3, value, num2, srcListOrig==0&&dstListOrig==0&&CurrentPlayer(s)&&s.Phase=="Town"));
 		}
 		if (!outcome.Ok)
 		{
@@ -1365,6 +1365,8 @@ public sealed partial class GameServer
 			ushort expansionExtraSlots = CharStore.GetExpansionExtraSlots(s.Selected);
 			byte[] body2 = ((s.Phase == "Town") ? Packets.ItemMain13Town(gold, inventory, expansionExtraSlots, CharStore.GetUnsealed(s.Selected), CharStore.GetDurability(s.Selected)) : Packets.ItemMain13(gold, inventory, expansionExtraSlots, CharStore.GetUnsealed(s.Selected), CharStore.GetDurability(s.Selected)));
 			await SendAsync(stream, s, 0, 13, body2, "op19-item13-main");
+			if(srcListOrig==0&&dstListOrig==0&&num2==0&&outcome.MoveValue>0&&refreshed!=null)
+				await RefreshPlainMaterialMoveQuestsAsync(stream,s,num,refreshed.Id);
 			if (outcome.WornChanged && (IsWorn(srcList) || IsWorn(dstList)))
 			{
 				int changedBagSlot = IsWorn(srcList) ? outcome.DstSlot : srcSlot;
@@ -2052,7 +2054,7 @@ public sealed partial class GameServer
             (ushort)(wornFirst ? bagSlot : actorSlot), true, true, new List<int>());
     }
 
-	private MoveOutcome MoveRearrangeItemspace(GameSession s, ushort srcSlot, uint srcCode, ushort dstSlot, uint dstCode, uint moveCount)
+	private MoveOutcome MoveRearrangeItemspace(GameSession s, ushort srcSlot, uint srcCode, ushort dstSlot, uint dstCode, uint moveCount, bool allowPlainMerge)
 	{
 		CharRow selected = s.Selected;
 		List<(int, long, long)> inventory = CharStore.GetInventory(selected);
@@ -2082,10 +2084,12 @@ public sealed partial class GameServer
 		{
 			return MoveFail($"item {item2.Item2} cannot move to slot {srcSlot}");
 		}
-		uint moveValue;
+		uint moveValue=0;
+		bool merged=allowPlainMerge&&moveCount==0&&!individual&&CharStore.TryPlainBagDragMerge(selected,inventory,item,item2,out moveValue);
 		// An equipment move exchanges slots even when both template IDs
 		// are equal. Stacking would merge two independent sets of attributes.
-		if (moveCount == 0 || individual)
+		if (merged) { /* bounded merge already planned */ }
+		else if (moveCount == 0 || individual)
 		{
 			if (item.Item2 > 0) inventory.Remove(item);
 			if (item2.Item2 > 0) inventory.Remove(item2);
@@ -2126,7 +2130,7 @@ public sealed partial class GameServer
 			inventory.Add((dstSlot, item.Item2, item3));
 			moveValue = moveCount;
 		}
-		if (_store.CommitBagMove(selected, inventory, srcSlot, dstSlot, gear, moveCount>0 && !individual) == null)
+		if (_store.CommitBagMove(selected, inventory, srcSlot, dstSlot, gear, (moveCount>0||merged) && !individual) == null)
 		{
 			return MoveFail("persist failed");
 		}

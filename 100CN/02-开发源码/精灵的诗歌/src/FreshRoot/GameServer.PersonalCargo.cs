@@ -7,5 +7,6 @@ public sealed partial class GameServer {
    await RefreshRejectedDepositCountAsync(stream,s,source,sourceSlot,destination,destinationSlot,count,item,personal:true);return;}
   ApplyTicketRow(s,moved.Row);await SendAsync(stream,s,1,19,Packets.MoveItemspaceAck(source,sourceSlot,count,destination,(ushort)moved.Slot),"personal-cargo-moved19");
   await SendItemMain13Async(stream,s);await SendAsync(stream,s,0,13,Packets.PersonalCargo13(s.Selected),"personal-cargo13");
+  await RefreshPlainMaterialMoveQuestsAsync(stream,s,item,moved.Row.Id);
  }
 }

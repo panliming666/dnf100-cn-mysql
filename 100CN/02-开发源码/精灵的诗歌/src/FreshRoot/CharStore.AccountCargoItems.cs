@@ -19,7 +19,7 @@ public sealed partial class CharStore {
   if(deposit && SharedStone(item) && DatedJarStone(expected,source))return(null,0);
   if(deposit && GetCraftState(expected).GetValueOrDefault(source) is {} craft &&
      craft.Item==item && (craft.PurifiedSoul || craft.Inherited || craft.Fusion!=null || craft.BoundByWear))return(null,0);
-  var virtualRow=AccountCargoVirtual(expected,snapshot);var plan=PlanPersonalCargo(virtualRow,deposit,source,target,count,item,capacity);if(plan.State==null)return(null,0);
+  var virtualRow=AccountCargoVirtual(expected,snapshot);var plan=PlanPersonalCargo(virtualRow,deposit,source,target,count,item,capacity,PlainAccountCargoProjection(snapshot));if(plan.State==null)return(null,0);
   return FinishAccountCargoPlan(expected,snapshot,plan);
  }
  private (CharRow Row,int Slot) FinishAccountCargoPlan(CharRow expected,JsonObject snapshot,(string State,int Slot) plan){
@@ -106,5 +106,6 @@ public sealed partial class GameServer {
    await RefreshRejectedDepositCountAsync(stream,s,source,sourceSlot,destination,target,count,item,personal:false);return;}
   ApplyTicketRow(s,moved.Row);await SendAsync(stream,s,1,19,Packets.MoveItemspaceAck(source,sourceSlot,count,destination,(ushort)moved.Slot),"account-cargo-moved19");await SendItemMain13Async(stream,s);
   foreach(var viewer in _online.Values.Where(v=>CurrentPlayer(v)&&v.Account==s.Account&&v.Phase=="Town").ToArray())await SendToSessionAsync(viewer,0,13,AccountCargo13(viewer),"account-cargo-shared13");
+  await RefreshPlainMaterialMoveQuestsAsync(stream,s,item,moved.Row.Id);
  }
 }
