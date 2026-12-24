@@ -131,7 +131,9 @@ public sealed partial class GameServer
             if(!CurrentPlayer(s) || s.Selected!=row || s.Account!=row.AccountId ||
                s.Phase!="Town" || s.SpecialRunKind!=0 || s.Stream!=stream ||
                _store.FindCharacter(row.Id)!=row)return;
-            if(CommitExileRetryMail(state,row,now) is {} saved)
+            // The mailbox lock may be held across the weekly reset. Use
+            // a fresh server timestamp before the final plan and write.
+            if(CommitExileRetryMail(state,row,DateTimeOffset.UtcNow) is {} saved)
             {
                 ApplyTicketRow(s,saved);
                 sent=true;
