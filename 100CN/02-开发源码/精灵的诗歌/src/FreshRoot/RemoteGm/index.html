@@ -16,7 +16,7 @@
       <section class="page-head"><div><span class="eyebrow">DNF 100 · 测试环境</span><h1>服务与角色</h1><p id="summary">正在读取服务状态…</p></div><button id="refresh">刷新数据</button></section>
       <nav class="section-links"><a href="#inventory-panel">背包与仓库</a><a href="#career-panel">转职与觉醒</a><a href="#task-panel">任务管理</a><a href="#testing-shortcuts">任务券与次数恢复</a></nav>
       <section class="layout">
-        <aside class="card"><div class="section-title"><h2>角色列表</h2><span id="role-count"></span></div><label class="search">查找角色或账号<input id="search" type="search" placeholder="角色名、账号或角色编号"></label><div id="roles"></div><p id="empty" hidden>当前还没有角色。创建测试账号后，在游戏内创建角色。</p></aside>
+        <aside class="card"><div class="section-title"><h2>角色列表</h2><span id="role-count"></span></div><label class="search">查找角色或账号<input id="search" type="search" maxlength="512" autocomplete="off" placeholder="角色名 / 账号 / #角色编号，可输入多项"></label><div class="actions"><label>在线状态<select id="role-presence"><option value="all">全部状态</option><option value="online">只看在线</option><option value="offline">只看离线</option></select></label><button type="button" id="role-filter-reset">清除筛选</button></div><p id="role-filter-status" role="status"></p><div id="roles"></div><p id="empty" hidden>当前还没有角色。创建测试账号后，在游戏内创建角色。</p></aside>
         <div class="main-column">
           <section class="card"><div class="section-title"><div><h2 id="role-name">选择一个角色</h2><p id="role-detail">选择后查看余额、疲劳与在线状态。</p></div><span id="online" class="badge"></span></div><div id="balances" class="stats"></div></section>
           <section class="card" id="inventory-panel"><div class="section-title"><h2>背包与仓库查询</h2><button id="inventory-refresh">读取物品</button></div>
