@@ -11,6 +11,15 @@ namespace FreshRoot;
 
 public sealed partial class CharStore
 {
+    internal static bool ForgeDurabilityReady(CharRow row,uint weapon,int key)
+    {
+        // Keep the current fallback for templates without repair metadata and
+        // older saves with no durability entry. Known damaged instances must
+        // be repaired before the ordinary or portable forge spends materials.
+        int max = weapon <= int.MaxValue ? RepairCatalog.MaxDurability((int)weapon) : 0;
+        return max <= 0 || GetDurabilityFor(row,(int)weapon,key) == max;
+    }
+
     internal CraftOutcome? ForgeWeapon(CharRow row,byte list,int slot,uint weapon,
         int source,long material,bool portable)
     {
@@ -32,6 +41,7 @@ public sealed partial class CharStore
         else if (slot==source || !CraftBagRow(row,root,bag,slot,weapon) ||
             !bag.Any(x=>x.Slot==slot && x.Count==1)) return null;
 
+        if (!ForgeDurabilityReady(row,weapon,key)) return null;
         var old=GetCraftState(row).GetValueOrDefault(key) ?? new CraftState(weapon);
         if (old.Item!=weapon || old.GrowthUntil!=0 || old.Type is <0 or >4) return null;
         int cost=WeaponCraftCN.Cost(row,weapon,old.Forge,portable);

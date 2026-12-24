@@ -77,6 +77,8 @@ jobs:
         run: dotnet run --project tests/NativePetSortPlanRegression/NativePetSortPlanRegression.csproj -c Release
       - name: Native Vagabond offhand skill gate
         run: dotnet run --project tests/NativeOffHandSkillRegression -c Release
+      - name: Native forge durability qualification
+        run: dotnet run --project tests/NativeForgeDurabilityRegression -c Release
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |
