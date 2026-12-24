@@ -246,7 +246,11 @@ try
         r.Remove("inventory_locks");r.Remove("equipment_craft");r.Remove("personal_cargo_items");
         r["inventory"]=new JsonArray(new JsonArray(121,questItem,6),new JsonArray(122,questItem,24));
     });
-    s.AcceptedQuests.AddRange(active);
+    s.Selected=store.SetAcceptedQuests(s.Selected!.AccountId,s.Selected.Id,active)!;
+    s.Roster=store.ListCharacters(a.AccountId);
+    s.AcceptedQuests.Clear();
+    s.AcceptedQuests.AddRange(CharStore.GetAcceptedQuests(s.Selected));
+    if(!CharStore.GetAcceptedQuests(Open().FindCharacter(a.Id)!).SequenceEqual(active))throw new InvalidOperationException("fixture accepted quests were not persisted");
     string fault=Fingerprint();
     Fault("CREATE TRIGGER audit_sort_reject BEFORE UPDATE ON cn100_characters FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='synthetic inventory sort failure';");
     try
