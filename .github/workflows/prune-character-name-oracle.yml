@@ -1,0 +1,24 @@
+name: 清理已合入C# 角色名对照分支
+on:
+  push:
+    branches: [ci/original-regression-20261224]
+    paths: [.github/workflows/prune-character-name-oracle.yml]
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/workflows
+      - run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "45c99a6c07475fcc36c9157c133e14369557c77c"
+          git fetch --depth=2 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = "45c99a6c07475fcc36c9157c133e14369557c77c"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent cad88727d9fe91c1dca26f273aa911e8cda41e64'
+          test "$(git ls-remote origin refs/heads/feature/native-character-name-oracle | cut -f1)" = "cad88727d9fe91c1dca26f273aa911e8cda41e64"
+          git push --atomic --force-with-lease=refs/heads/feature/native-character-name-oracle:cad88727d9fe91c1dca26f273aa911e8cda41e64 origin :refs/heads/feature/native-character-name-oracle
+          test -z "$(git ls-remote origin refs/heads/feature/native-character-name-oracle)"
