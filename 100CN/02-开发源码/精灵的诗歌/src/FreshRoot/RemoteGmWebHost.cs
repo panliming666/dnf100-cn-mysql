@@ -157,8 +157,20 @@ internal sealed class RemoteGmWebHost : IDisposable
     {
         string operation = body.GetProperty("operation").GetString() ?? "";
         var payload = body.TryGetProperty("payload", out var value) ? value.Clone() : JsonSerializer.SerializeToElement(new { });
+        // An optional host-local capability, independent of all existing GM
+        // read/write permissions. Reject both operations before reading or
+        // creating a native receipt when the capability was not enabled.
+        if(GmGiftManagementWire.IsOperation(operation)&&!GmGiftManagementWire.Enabled(config))
+            throw new InvalidDataException("服务器未开放创号登录赠送活动管理。");
+        if(operation==GmGiftManagementWire.ReadOperation)
+        {
+            GmGiftManagementWire.RequireEmptyRead(payload);
+            return new {ok=true,data=app.ReadGiftCampaignManagement()};
+        }
         if (Reads.Contains(operation)) return new { ok = true, data = operation == "accounts" ? store.ListAccountSummaries() : await app.Dispatch(operation, payload) };
-        if (!Writes.Contains(operation)) throw new InvalidDataException("该远程管理操作未开放。");
+        var giftChange=operation==GmGiftManagementWire.SaveOperation?
+            GmGiftManagementWire.Parse(payload,DateTimeOffset.UtcNow):null;
+        if (giftChange==null&&!Writes.Contains(operation)) throw new InvalidDataException("该远程管理操作未开放。");
         if (!body.TryGetProperty("requestId", out var id) || !Guid.TryParse(id.GetString(), out var parsed))
             throw new InvalidDataException("写操作必须包含本次操作编号。");
         string key = "remote-gm-" + parsed.ToString("N");
@@ -185,6 +197,7 @@ internal sealed class RemoteGmWebHost : IDisposable
                     if (!store.CreateAccount(account, password)) throw new InvalidDataException("账号未能创建。");
                     data = new { accountId = account, created = true };
                 }
+                else if(giftChange!=null)data=await app.SaveGiftCampaignManagementAsync(giftChange);
                 else data = await app.Dispatch(operation, payload);
                 response = new { ok = true, data, requestId = parsed.ToString("N") };
             }
