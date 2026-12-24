@@ -45,7 +45,15 @@ public sealed partial class CharStore
             if (costs[i] <= 0 || costs[i] > int.MaxValue/count) return null;
             costs[i] *= count;
         }
+        // A fixed cube has an existing native position contract. Preserve
+        // ordinary recipe materials and the old reverse legal stack order.
+        var fixedInputs=Enumerable.Range(0,costs.Length/2).Select(i=>(long)costs[i*2])
+            .Where(i=>FixedCubeSlot(i)>=0).ToHashSet();
+        var misplaced=inv.Where(i=>fixedInputs.Contains(i.ItemId)&&
+            !AllowedBagPosition(row,i.ItemId,i.Slot)).ToArray();
+        if(misplaced.Length!=0)inv.RemoveAll(i=>misplaced.Contains(i));
         if (!ConsumeQuestItems(row,inv,costs,ref gold)) return null;
+        inv.AddRange(misplaced);
         // Only learned formulas of this rank or lower are used here. At these
         // ranks [compound rate] is 100%; above-rank attempts need their own rules.
         int oldExp=job["exp"]?.GetValue<int>() ?? 0;
