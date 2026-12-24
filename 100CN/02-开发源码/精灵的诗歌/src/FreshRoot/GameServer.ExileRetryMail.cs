@@ -51,6 +51,9 @@ public sealed partial class CharStore
            root["dungeon_counts_week"] is not JsonValue countsWeek ||
            !countsWeek.TryGetValue<string>(out var currentWeek) || currentWeek!=week ||
            queue[key] is not JsonObject pending || ReadCount(pending,"kind")!=7 ||
+           pending["paid_weekly"] is not JsonValue paidCount ||
+           !paidCount.TryGetValue<int>(out int paid) || paid is <1 or >ExileRun.WeeklyCap ||
+           ReadCount(root,"exile_weekly")!=paid ||
            pending["week"] is not JsonValue pendingWeek ||
            !pendingWeek.TryGetValue<string>(out var savedWeek) || savedWeek!=week ||
            pending["entry"] is not JsonValue pendingId || !pendingId.TryGetValue<long>(out var savedTicks) ||

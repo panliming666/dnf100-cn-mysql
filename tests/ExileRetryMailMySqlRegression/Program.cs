@@ -66,7 +66,7 @@ JsonArray Inbox()=>JsonNode.Parse(Reload().ReadNativeDocument("auction-mailbox")
 JsonNode[] Letters(CharRow row)=>Inbox().Where(n=>n?["ToCharId"]?.GetValue<int>()==row.Id &&
     n["ToAccount"]?.GetValue<string>()==row.AccountId).Cast<JsonNode>().ToArray();
 long Tickets(CharRow row)=>CharStore.GetInventory(row).Where(x=>x.ItemId==CharStore.ExileDisconnectTicket).Sum(x=>x.Count);
-CharRow Fixture(bool full=true,ushort mode=ExileRun.ModeSolo)
+CharRow Fixture(bool full=true,ushort mode=ExileRun.ModeSolo,int priorWeekly=0,bool restoreTicket=false)
 {
     string account="exileretry"+(++seq);
     if(!store.CreateAccount(account,"synthetic-exile-retry-audit-only"))throw new InvalidOperationException("account fixture");
@@ -80,11 +80,13 @@ CharRow Fixture(bool full=true,ushort mode=ExileRun.ModeSolo)
     json["fatigue"]=156;
     json["dungeon_counts_day"]=CharStore.DungeonCountsDay(start);
     json["dungeon_counts_week"]=CharStore.DungeonCountsWeek(start);
+    json["exile_daily"]=0;
+    json["exile_weekly"]=priorWeekly;
     var bag=new JsonArray();
     var range=CharStore.BagRange(row,CharStore.ExileDisconnectTicket);
     if(full)
         foreach(int slot in Enumerable.Range(3,6).Concat(Enumerable.Range(range.Start,range.End-range.Start+1)))
-            bag.Add(new JsonArray(slot,8,1));
+            bag.Add(new JsonArray(slot,restoreTicket && slot==3 ? (long)CharStore.ExileDisconnectTicket : 8L,1));
     json["inventory"]=bag;
     json["retry_mail_audit"]=seq;
     row=Save(row,json);
@@ -100,7 +102,9 @@ CharRow Fixture(bool full=true,ushort mode=ExileRun.ModeSolo)
     row=store.QueueWeeklyRetry(disconnected,lost)??throw new InvalidOperationException("actual native disconnect queue rejected");
     Check(Durable(row)==row && Parse(row)[CharStore.WeeklyRetries]!=null &&
         Parse(row)["exile_entry_fatigue"]!.GetValue<int>()==ExileRun.FatigueCost &&
-        Tickets(row)==0,"charged solo admission and actual disconnect queue durable "+account);
+        Tickets(row)==(restoreTicket?1:0) &&
+        Parse(row)[CharStore.WeeklyRetries]!.AsObject().Single().Value!["paid_weekly"]!.GetValue<int>()==priorWeekly+1,
+        "charged solo admission and actual disconnect queue durable "+account);
     return row;
 }
 CharRow? CommitMail(CharRow row,DateTimeOffset now)
@@ -159,6 +163,36 @@ var replacement=Parse(replaced);replacement["exile_entry_id"]=start.AddSeconds(1
 replaced=Save(replaced,replacement);
 Check(CommitMail(replaced,due)==null && Durable(replaced)==replaced && Letters(replaced).Length==0,
     "superseded entry identity cannot mail compensation");
+var restored=Fixture(priorWeekly:1,restoreTicket:true);
+Check(CharStore.PlanExileRetryMail(restored,due,out _)!=null &&
+    Parse(restored)["exile_weekly"]!.GetValue<int>()==2,
+    "unchanged exact queue-time weekly count allows original candidate");
+var consumed=store.UseSpecialTicket(restored,3,CharStore.ExileDisconnectTicket,due)
+    ?? throw new InvalidOperationException("native restore ticket failed");
+var filled=Parse(consumed);
+filled["inventory"]!.AsArray().Add(new JsonArray(3,8,1));
+consumed=Save(consumed,filled);
+Check(Parse(consumed)["exile_weekly"]!.GetValue<int>()==1 &&
+    Parse(consumed)["exile_entry_id"]!.GetValue<long>()==start.UtcTicks &&
+    CharStore.PlanExileRetryMail(consumed,due,out _)==null &&
+    CommitMail(consumed,due)==null && Durable(consumed)==consumed && Letters(consumed).Length==0,
+    "actual C44 restore retires new mail evidence even when original paid identity persists and bag is full");
+
+var legacy=Fixture(full:false);
+var legacyState=Parse(legacy);
+legacyState[CharStore.WeeklyRetries]!.AsObject().Single().Value!.AsObject().Remove("paid_weekly");
+legacy=Save(legacy,legacyState);
+Check(CommitMail(legacy,due)==null && Durable(legacy)==legacy &&
+    store.DeliverWeeklyRetry(legacy,due,out _,out uint legacyItem)!=null &&
+    legacyItem==CharStore.ExileDisconnectTicket && Tickets(Durable(legacy))==1,
+    "old unstamped queue retains existing bag path without enabling new mail fallback");
+var legacyFull=Fixture();
+var legacyFullState=Parse(legacyFull);
+legacyFullState[CharStore.WeeklyRetries]!.AsObject().Single().Value!.AsObject().Remove("paid_weekly");
+legacyFull=Save(legacyFull,legacyFullState);
+Check(CommitMail(legacyFull,due)==null && Durable(legacyFull)==legacyFull && Letters(legacyFull).Length==0,
+    "full bag legacy queue without exact count proof stays pending");
+
 var locked=Fixture();
 var locks=Parse(locked);
 locks["inventory"]!.AsArray().RemoveAt(0);
