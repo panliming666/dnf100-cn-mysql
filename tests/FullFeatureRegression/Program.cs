@@ -29,6 +29,11 @@ if (args.Contains("--story-room-return-contract")) {
     return 0;
 }
 
+if (args.Contains("--story-boss-settlement-contract")) {
+    StoryBossSettlementAuditCases.Run();
+    return 0;
+}
+
 Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 Console.OutputEncoding=new UTF8Encoding(false);
 if(args.Contains("--elf-version")||args.Contains("--forest-run")||args.Contains("--defense-run"))SoloLogin.ConfigureRemoteClientDirectory(Path.GetFullPath(

@@ -31,6 +31,14 @@ public static class SirocoQuestChain {
  // list two base maps at that tile. Resolve those alternatives once, before
  // movement, enemy lists, and the minimap read the selected route.
  private static Layout ResolveStoryRooms(Layout route) => route switch {
+  // Noire Ferra #3275: 70168 is the base room before the layer
+  // transition. The actual ending fight is on layer 70171 at the same
+  // tile. Keep both rooms and the original maze, so the boss coordinate
+  // sent to the client does not change.
+  { Quest:3275, Dungeon:239, Boss:70168, Target:0, Maze:2 } when
+      route.Rooms.Any(r => r is {Id:70168, X:5, Y:0, Layer:false}) &&
+      route.Rooms.Any(r => r is {Id:70171, X:5, Y:0, Layer:true}) =>
+      route with { Boss=70171 },
   // Hamelin: map 3 0 76327, boss 3 0 76329. QST 3344 requires the latter.
   { Quest:3344, Dungeon:51, Target:76329 } when route.Rooms.Any(r =>
       r is {Id:76329, X:3, Y:0, Layer:false}) => route with {
