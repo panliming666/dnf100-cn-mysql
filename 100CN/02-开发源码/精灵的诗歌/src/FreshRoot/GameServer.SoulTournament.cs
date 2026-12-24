@@ -67,6 +67,12 @@ public sealed partial class GameServer
         // No normal loot, kill XP, clear XP, paid cards or pet fatigue here.
         var before = s.Selected;
         var winner = _store.CreditTournament(before,run);
+        bool mailed = false;
+        if (winner == null)
+        {
+            winner = await TryMailTournamentRewardAsync(s,run,before);
+            mailed = winner != null;
+        }
         if (winner == null)
         {
             _log.Write($"DIAG soul-tournament reward not committed quest={run.Quest} dungeon={s.DungeonId}");
@@ -78,6 +84,7 @@ public sealed partial class GameServer
         await SendAsync(stream,s,0,561,Packets.ActiveQuestList(QuestCatalog.EffectiveAccepted(winner,s.AcceptedQuests),winner),"tournament-ready561");
         await SendAsync(stream,s,0,374,run.Result(),"tournament-champion374");
         await SendAsync(stream,s,0,261,new byte[]{1},"tournament-exit261");
+        if (mailed) await AlarmMailboxAsync(winner.Id);
     }
 
     private async Task HandleTournamentCardAsync(Stream stream, GameSession s, ushort op, byte[] body)
