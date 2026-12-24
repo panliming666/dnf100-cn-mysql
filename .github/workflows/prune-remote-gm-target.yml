@@ -1,0 +1,24 @@
+name: 清理已合远程GM目标保护分支
+on:
+  push:
+    branches: [ci/original-regression-20261224]
+    paths: [.github/workflows/prune-remote-gm-target.yml]
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/workflows
+      - run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "9d4344c2ce1a3aacf115a51b5cdea5e283e961c0"
+          git fetch --depth=2 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = "9d4344c2ce1a3aacf115a51b5cdea5e283e961c0"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent 821ea796fc0b71d4fced9225f102ed7f21be1836'
+          test "$(git ls-remote origin refs/heads/feature/remote-gm-target-stability | cut -f1)" = "821ea796fc0b71d4fced9225f102ed7f21be1836"
+          git push --atomic --force-with-lease=refs/heads/feature/remote-gm-target-stability:821ea796fc0b71d4fced9225f102ed7f21be1836 origin :refs/heads/feature/remote-gm-target-stability
+          test -z "$(git ls-remote origin refs/heads/feature/remote-gm-target-stability)"
