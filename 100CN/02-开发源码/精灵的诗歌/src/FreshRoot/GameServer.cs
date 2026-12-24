@@ -3818,7 +3818,7 @@ public sealed partial class GameServer
               // 3817 is an intermediate substep, not the route ending.
               // Astray Alsor's 2123 plays in 91597. 91599 uses 2125.
               if(quest==3817)
-                  reached=s.Phase=="Dungeon" && s.DungeonId==163 && s.MapId==91597 &&
+                  reached=CurrentPlayer(s) && !s.PlayerDead && s.Phase=="Dungeon" && s.DungeonId==163 && s.MapId==91597 &&
                       s.ActiveDungeonRoute is { Quest:3494, Dungeon:163 } &&
                       s.AcceptedQuests.Contains(3494u) && s.Selected!=null &&
                       EpicQuests.NextStep(3494,CharStore.GetCompletedQuests(s.Selected))==3817;
