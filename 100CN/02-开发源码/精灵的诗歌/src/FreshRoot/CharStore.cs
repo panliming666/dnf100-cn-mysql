@@ -1795,6 +1795,7 @@ public sealed partial class CharStore
         if (CollectBoxCN.Group(itemId) is >0 and var group)
             return CollectBoxCN.IsCard(group) ? (233,288) : (65,120);
         if (itemId==10158452) return (121,176); // 风拳流的秘籍 [material]
+        if (SeriaShopGift(itemId)) return (121,176); // 赛丽亚原商店的玫瑰、爱心材料
 		// 六色小晶块的新增物品使用 363～368。读取历史材料格时不改位置。
         if (itemId is >=10157249 and <=10157251 or >=10310267 and <=10310280 or
             >=10312108 and <=10312110 or 10318029) return (177,232);
