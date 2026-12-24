@@ -20,7 +20,10 @@ var vectors=new (uint Item,int Level,int Skill,(int Job,byte Branch)[] Careers)[
     (106040148,25,91,[(3,4),(8,5),(10,0)]),
     (106040494,5,91,[(3,4),(8,5),(10,0)]),
     (109040035,25,83,[(6,3)]),
-    (409040106,5,83,[(6,3)])
+    (409040106,5,83,[(6,3)]),
+    (102030227,35,34,[(1,2),(7,2)]),
+    (106040150,35,91,[(3,4),(8,5),(10,0)]),
+    (109040037,35,83,[(6,3)])
 };
 CharRow Fixture(int job,byte branch,int level,int skill,int? rank)
 {
@@ -60,6 +63,24 @@ foreach(var light in new (int Job,byte Branch,int Skill)[]{(0,1,33),(9,1,33),(11
     Check(!WeaponRules.CanWear(Fixture(light.Job,light.Branch,25,light.Skill,null),101040193,11,out _) &&
         WeaponRules.CanWear(Fixture(light.Job,light.Branch,25,light.Skill,1),101040193,11,out _),
         $"old light-sword skill gate preserved for job {light.Job}");
+}
+// Quest 3258 grants its original branch reward independently of whether
+// the player can already wear it. These are the exact current PVF rows.
+foreach(var reward in new (uint Item,int Job,byte Branch,int Skill)[]{
+    (102030227,1,2,34),(102030227,7,2,34),
+    (106040150,3,4,91),(106040150,3,5,91),
+    (106040150,8,5,91),(106040150,10,0,91),
+    (109040037,6,3,83)})
+{
+    var missing=Fixture(reward.Job,reward.Branch,36,reward.Skill,null);
+    var learned=Fixture(reward.Job,reward.Branch,36,reward.Skill,1);
+    var a=QuestRewards.Resolve(missing,3258,0);
+    var b=QuestRewards.Resolve(learned,3258,0);
+    Check(a.HasValue && b.HasValue &&
+        a.Value.Items.Any(x=>x.Item==reward.Item && x.Count==1) &&
+        a.Value.Items.SequenceEqual(b.Value.Items) &&
+        a.Value.Exp==b.Value.Exp && a.Value.Gold==b.Value.Gold,
+        $"3258 job {reward.Job} branch {reward.Branch}: original reward {reward.Item} independent of learned skill");
 }
 Console.WriteLine($"Native weapon prerequisite contract: {checks} pure assertions.");
 if(args.Length==0)return;
