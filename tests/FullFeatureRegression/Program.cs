@@ -8,6 +8,12 @@ using System.Text.RegularExpressions;
 using FreshRoot;
 using MySqlConnector;
 
+// Pure policy regression: no database, client, or private assets required.
+if (args.Contains("--battlepass-visit-contract")) {
+    BattlePassVisitAuditCases.Run();
+    return 0;
+}
+
 Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 Console.OutputEncoding=new UTF8Encoding(false);
 if(args.Contains("--elf-version")||args.Contains("--forest-run")||args.Contains("--defense-run"))SoloLogin.ConfigureRemoteClientDirectory(Path.GetFullPath(

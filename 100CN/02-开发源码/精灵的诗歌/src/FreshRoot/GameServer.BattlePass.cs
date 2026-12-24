@@ -264,6 +264,34 @@ public sealed partial class GameServer
         _log.Write($"DIAG battlepass-publish account={s.Account} char={s.Selected.Id} level={st.Level} exp={st.Experience} premium={st.Premium}");
     }
 
+    // 商城访问是单次事实：只允许当期存在的访问任务，不采信客户端累计次数。
+    // 返回 false 表示请求不合法；changed 区分首次推进与合法重放。
+    internal static bool TryApplyBattlePassShopVisit(CharStore.BattlePassState state,
+        ushort missionId, int visitCount, int reserved, out bool changed)
+    {
+        changed = false;
+        if (missionId != 2 || visitCount <= 0 || reserved != 0)
+            return false;
+
+        var mission = BattlePassCatalog.MissionById(missionId);
+        if (mission == null || mission.Type != 11 || mission.Required != 1 || mission.Param != -1)
+            return false;
+
+        var active = state.Daily.Concat(state.Weekly).Where(row => row.Id == missionId).ToArray();
+        if (active.Length == 0)
+            return false;
+
+        foreach (var row in active)
+        {
+            if (row.Claimed || row.Count >= mission.Required)
+                continue;
+            row.Count = mission.Required;
+            row.Ready = true;
+            changed = true;
+        }
+        return true;
+    }
+
     // ---- C2S 1767 任务请求 ----
     private async Task HandleBattlePassMissionAsync(Stream stream, GameSession s, byte[] body)
     {
@@ -295,20 +323,18 @@ public sealed partial class GameServer
         _log.Write($"DIAG battlepass-mission1767 account={s.Account} mode={mode} id={missionId} a={fieldA} b={fieldB} tailZero={tailZero} prefix={Convert.ToHexString(body.AsSpan(0, 13))}");
         if (!tailZero) { await RefuseMission("任务信息已变化，请重新打开探险记"); return; }
         var st = _store.GetBattlePass(s.Account);
-        BattlePassRefresh(st);
+        bool refreshed = BattlePassRefresh(st);
         if (mode == 0)
         {
             // 访问：[3..6] 是次数（须 >0），[7..10] 须为 0。
-            // S100 的 VisitShop：只接受任务 2（访问商城，type 11，Required 1，Param -1）。
-            var m = BattlePassCatalog.MissionById(missionId);
-            if (missionId == 0 || fieldA <= 0 || fieldB != 0 || m == null || m.Type != 11 || m.Required != 1 || m.Param != -1)
+            if (!TryApplyBattlePassShopVisit(st, missionId, fieldA, fieldB, out bool changed))
             {
                 _log.Write($"DIAG battlepass-visit-unsupported account={s.Account} id={missionId}");
                 await RefuseMission("本次操作不符合当前任务条件");
                 return;
             }
-            BattlePassApplyFact(st, 11, 1);
-            if(!SaveBattlePass(s,st)) { await RefuseMission("访问进度未保存，请重试"); return; }
+            // 合法重放只刷新客户端投影，不增加全局存档版本；日切等变更仍必须落库。
+            if((refreshed || changed) && !SaveBattlePass(s,st)) { await RefuseMission("访问进度未保存，请重试"); return; }
             var ack = new byte[17];
             ack[0] = 1;
             payload.CopyTo(ack, 1);
