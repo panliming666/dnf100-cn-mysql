@@ -67,6 +67,8 @@ public sealed class GmApplication
 		case "gm-panel":
         case "gm-panel-edit":
             return await _game.GmPanelAsync(RequireCharacter(RequireCharacterId(payload)),payload,operation=="gm-panel-edit");
+        case "gm-auction-own":
+            return await _game.GmAuctionOwnAsync(payload);
         case "fatigue-status":
 			return FatigueStatus(payload);
 		case "fatigue":
