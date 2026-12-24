@@ -30,7 +30,7 @@ internal sealed partial class GameRuntime
         if(operation is not ("status" or "characters" or "gold-status" or "cera-status" or "fatigue-status"
             or "inbox" or "quests" or "events-status" or "mail" or "gold" or "cera" or "level" or "fatigue"
             or "quest-complete" or "quest-uncomplete" or "events-update" or "quest-preview" or "quest-level" or "quest-dungeons"
-            or "gm-panel" or "gm-panel-edit" or "gm-counts" or "gm-count-set" or "gm-count-reset" or "gm-gear" or "gm-gear-set" or "gm-history" or "gm-undo"
+            or "gm-panel" or "gm-panel-edit" or "gm-auction-own" or "gm-counts" or "gm-count-set" or "gm-count-reset" or "gm-gear" or "gm-gear-set" or "gm-history" or "gm-undo"
             or "quest-ticket-list" or "quest-ticket-send" or "task-list" or "task-edit"
             or "item-options" or "receipt" or "full-receipt" or "full-prepare" or "full-mail" or "test-clear-room-now"))
             throw new InvalidOperationException("当前版本不支持此项操作。");

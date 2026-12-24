@@ -191,6 +191,20 @@ internal sealed partial class MySqlNativeStorage
         }
     }
 
+    // Observation only: do not advance documentVersions. An unrelated read
+    // must not hand an old in-memory writer a newer CAS revision.
+    internal byte[]? PeekDocument(string key)
+    {
+        ValidateKey(key);
+        lock (gate)
+        {
+            using var db = Open();
+            using var cmd = Command(db, null, "SELECT payload FROM cn100_documents WHERE document_key=@key", ("@key", key));
+            using var rows = cmd.ExecuteReader();
+            return rows.Read() ? Encoding.UTF8.GetBytes(rows.GetString(0)) : null;
+        }
+    }
+
     internal byte[]? ReadDocument(string key)
     {
         ValidateKey(key);
