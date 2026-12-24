@@ -6469,6 +6469,7 @@ public sealed partial class GameServer
 					0
 				}, "heartbeat1715");
                 await CompleteEntryQuestSyncAsync(stream, s);
+                await MaybeGiteeLoginGiftAfterHeartbeatAsync(s);
                 await RefreshForestSpiceAsync(stream,s,FestivalDay(DateTimeOffset.UtcNow));
                 if (s.SpecialRunKind==8) await CampSanityAsync(s);
                 if (s.SpecialRunKind==9) await PublishFlightAsync(s);
