@@ -283,3 +283,214 @@ async function loadCounts(){
   }
 }
 el("read-counts").onclick=()=>run(loadCounts);
+
+
+// Global create/login gifts. No role selector, generic GM operation or new
+// endpoint is reused: this module only calls the two explicitly gated routes.
+let giftSnapshot=null,giftEdit=null,giftGeneration=0,giftReviewAwaiting=false;
+function giftBlock(id,blocked){
+  const button=el(id);button.dataset.blocked=String(blocked);button.disabled=busy||blocked;
+}
+function giftAllowed(){return !!csrf&&giftSessionCapability===true;}
+function giftStamp(){return {session:sessionEpoch,generation:giftGeneration};}
+function giftCurrent(stamp){return giftAllowed()&&stamp.session===sessionEpoch&&stamp.generation===giftGeneration;}
+function clearGiftEditor(){
+  giftEdit=null;el("gift-form").reset();el("gift-form").hidden=true;el("gift-fields").disabled=true;
+  el("gift-select").value="";el("gift-editor-title").textContent="";el("gift-confirm-block").hidden=true;
+  el("gift-enabled").disabled=true;giftBlock("gift-save",true);giftBlock("gift-edit-cancel",true);
+}
+function clearGiftSnapshot(){
+  giftGeneration++;giftSnapshot=null;clearGiftEditor();
+  el("gift-rows").replaceChildren();el("gift-select").replaceChildren(new Option("请选择",""));
+  el("gift-select").disabled=true;el("gift-details").hidden=true;el("gift-empty").hidden=true;
+  el("gift-revision").textContent="";giftBlock("gift-new",true);
+}
+function resetGiftCampaigns(enabled){
+  if(giftReviewAwaiting&&reviewAbort)reviewAbort(false);
+  clearGiftSnapshot();el("gift-receipt").hidden=true;el("gift-request-id").textContent="";el("gift-result").textContent="";
+  const visible=enabled===true&&giftAllowed();
+  el("gift-campaign-panel").hidden=!visible;el("gift-link").hidden=!visible;
+  giftBlock("gift-refresh",!visible);el("gift-status").textContent="请手动读取活动配置。";
+}
+function giftInteger(value,min,max=Number.MAX_SAFE_INTEGER){
+  if(!Number.isSafeInteger(value)||value<min||value>max)throw new Error("赠送数值无效或超出当前安全整数范围。");
+  return value;
+}
+function giftTime(value){
+  if(value===null)return null;
+  if(typeof value!=="string"||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?(?:Z|[+-]\d{2}:\d{2})$/.test(value)||!Number.isFinite(Date.parse(value)))
+    throw new Error("请输入包含明确时区的 ISO 日期，例如 2026-12-24T20:00:00+08:00。");
+  return value;
+}
+function giftText(value,max,required,controlFree=false){
+  if(typeof value!=="string"||value.length>max||required&&!value.trim()||controlFree&&/[\u0000-\u001f\u007f-\u009f]/u.test(value))
+    throw new Error("赠送名称、标题或正文无效。");
+  return value;
+}
+function giftBool(value){if(typeof value!=="boolean")throw new Error("赠送配置状态无效。");return value;}
+function giftTemplate(value){
+  if(!value||!Array.isArray(value.attachments)||value.attachments.length>30)throw new Error("赠送附件列表无效或超过30行。");
+  const enabled=giftBool(value.enabled);
+  return {enabled,title:giftText(value.title,60,enabled,true),body:giftText(value.body,480,enabled),
+    gold:giftInteger(value.gold,0,2000000000),attachments:value.attachments.map(item=>{
+      if(!item)throw new Error("赠送附件无效。");
+      return {itemId:giftInteger(item.itemId,1,4294967294),count:giftInteger(item.count,1,2147483647)};
+    })};
+}
+function giftCampaign(value,allowNew=false){
+  if(!value)throw new Error("赠送活动无效。");
+  const id=giftInteger(value.id,allowNew?0:1),enabled=giftBool(value.enabled);
+  const startUtc=giftTime(value.startUtc),endUtc=giftTime(value.endUtc);
+  if(!allowNew&&!startUtc||startUtc&&endUtc&&Date.parse(endUtc)<=Date.parse(startUtc))
+    throw new Error("赠送时间范围无效。");
+  const newCharacterGift=giftTemplate(value.newCharacterGift),existingCharacterGift=giftTemplate(value.existingCharacterGift);
+  if(enabled&&(!newCharacterGift.enabled&&!existingCharacterGift.enabled||id===0))
+    throw new Error("启用活动至少需要一封有效模板，新活动必须先保存关闭。");
+  return {id,name:giftText(value.name,60,true,true),enabled,claimScope:giftInteger(value.claimScope,0,1),startUtc,endUtc,newCharacterGift,existingCharacterGift};
+}
+function giftView(value){
+  if(!value||!Array.isArray(value.campaigns)||!Array.isArray(value.counts)||value.campaigns.length!==value.counts.length)
+    throw new Error("赠送活动响应不完整，请重新读取。");
+  const revision=giftInteger(value.revision,0),campaigns=value.campaigns.map(c=>giftCampaign(c)),counts=value.counts.map(c=>({
+    campaignId:giftInteger(c?.campaignId,1),pending:giftInteger(c?.pending,0),delivered:giftInteger(c?.delivered,0),failed:giftInteger(c?.failed,0)
+  }));
+  const ids=new Set(campaigns.map(c=>c.id)),countIds=new Set(counts.map(c=>c.campaignId));
+  if(ids.size!==campaigns.length||countIds.size!==counts.length||counts.some(c=>!ids.has(c.campaignId)))
+    throw new Error("赠送活动编号或统计不一致。");
+  // Copy only management DTO fields, never display arbitrary response data.
+  return {revision,campaigns,counts};
+}
+function renderGiftView(view){
+  clearGiftSnapshot();giftSnapshot=view;
+  el("gift-revision").textContent="账本版本 "+view.revision+" · 共 "+view.campaigns.length+" 项活动";
+  for(const c of view.campaigns){
+    const count=view.counts.find(r=>r.campaignId===c.id);
+    const row=document.createElement("tr");
+    for(const value of ["#"+c.id+" · "+c.name,(c.enabled?"已启用":"已关闭")+" · "+(c.claimScope===1?"每账号一次":"每角色一次"),
+      c.startUtc+" 至 "+(c.endUtc??"长期"),count.pending+" / "+count.delivered+" / "+count.failed]){
+      const cell=document.createElement("td");cell.textContent=value;row.append(cell);
+    }
+    el("gift-rows").append(row);
+    const option=document.createElement("option");option.value=String(c.id);option.textContent="#"+c.id+" · "+c.name;el("gift-select").append(option);
+  }
+  el("gift-empty").hidden=view.campaigns.length>0;el("gift-details").hidden=false;
+  el("gift-select").disabled=view.campaigns.length===0;giftBlock("gift-new",false);
+  el("gift-status").textContent="活动配置已读取。请选择或新建关闭草稿，不会自动发放。";
+}
+async function loadGiftCampaigns(){
+  if(!giftAllowed())return;
+  if(giftReviewAwaiting&&reviewAbort)reviewAbort(false);
+  clearGiftSnapshot();const stamp=giftStamp();
+  el("gift-status").textContent="正在读取活动配置…";
+  try{
+    const data=await command("gift-campaigns-read",{});
+    if(giftCurrent(stamp))renderGiftView(giftView(data));
+  }catch(error){
+    if(giftCurrent(stamp)){clearGiftSnapshot();el("gift-status").textContent="读取失败："+error.message;throw error;}
+  }
+}
+function updateGiftConfirmation(){
+  const requires=!!giftEdit&&(giftEdit.priorEnabled||el("gift-enabled").checked);
+  el("gift-confirm-block").hidden=!requires;
+  if(!requires)el("gift-confirm-active").checked=false;
+  giftBlock("gift-save",!giftEdit||requires&&!el("gift-confirm-active").checked);
+}
+function showGiftEditor(campaign){
+  if(!giftAllowed()||!giftSnapshot||busy||reviewAbort)return;
+  giftGeneration++;clearGiftEditor();
+  const id=campaign?.id??0;giftEdit={id,priorEnabled:campaign?.enabled===true,revision:giftSnapshot.revision};
+  el("gift-editor-title").textContent=id===0?"新建关闭草稿":"编辑 #"+id+" · "+campaign.name;
+  el("gift-select").value=id===0?"":String(id);
+  el("gift-name").value=campaign?.name??"";el("gift-scope").value=String(campaign?.claimScope??1);
+  el("gift-start").value=campaign?.startUtc??"";el("gift-end").value=campaign?.endUtc??"";
+  el("gift-enabled").checked=campaign?.enabled===true;el("gift-enabled").disabled=id===0;
+  for(const [prefix,template] of [["gift-new",campaign?.newCharacterGift],["gift-old",campaign?.existingCharacterGift]]){
+    el(prefix+"-on").checked=template?.enabled===true;el(prefix+"-title").value=template?.title??"";
+    el(prefix+"-body").value=template?.body??"";el(prefix+"-gold").value=String(template?.gold??0);
+    el(prefix+"-items").value=(template?.attachments??[]).map(i=>i.itemId+" "+i.count).join("\n");
+  }
+  el("gift-fields").disabled=false;el("gift-form").hidden=false;giftBlock("gift-edit-cancel",false);updateGiftConfirmation();
+}
+function parseGiftItems(value){
+  const lines=value.trim()?value.trim().split(/\r?\n/u):[];
+  if(lines.length>30)throw new Error("附件最多30行。");
+  return lines.map(line=>{
+    const match=/^([1-9]\d{0,9})[ \t]+([1-9]\d{0,9})$/u.exec(line.trim());
+    if(!match)throw new Error("每行附件须填写两个正整数：物品编号 数量。");
+    return {itemId:giftInteger(Number(match[1]),1,4294967294),count:giftInteger(Number(match[2]),1,2147483647)};
+  });
+}
+function readGiftForm(){
+  const template=prefix=>{
+    const raw=el(prefix+"-gold").value;
+    if(!/^\d{1,10}$/u.test(raw))throw new Error("请填写合法金币整数。");
+    return {enabled:el(prefix+"-on").checked,title:el(prefix+"-title").value,body:el(prefix+"-body").value,
+      gold:Number(raw),attachments:parseGiftItems(el(prefix+"-items").value)};
+  };
+  if(!giftEdit||!giftSnapshot||giftEdit.revision!==giftSnapshot.revision)throw new Error("请重新读取活动。");
+  const prior=giftEdit.id===0?null:giftSnapshot.campaigns.find(c=>c.id===giftEdit.id);
+  if(giftEdit.id!==0&&!prior)throw new Error("当前活动已变化，请重新读取。");
+  const campaign=giftCampaign({id:giftEdit.id,name:el("gift-name").value,enabled:el("gift-enabled").checked,
+    claimScope:Number(el("gift-scope").value),startUtc:el("gift-start").value.trim()||null,endUtc:el("gift-end").value.trim()||null,
+    newCharacterGift:template("gift-new"),existingCharacterGift:template("gift-old")},true);
+  const confirmActive=prior?.enabled===true||campaign.enabled;
+  if(confirmActive&&!el("gift-confirm-active").checked)throw new Error("需要先明确确认影响全服的启用或修改，再核对操作。");
+  return {revision:giftSnapshot.revision,campaign,confirmActive};
+}
+async function previewGiftCampaign(){
+  if(!giftAllowed()||busy||reviewAbort||!giftEdit)return;
+  const stamp=giftStamp(),edit=giftEdit,payload=readGiftForm(),c=payload.campaign;
+  el("review-target").textContent=(c.id?"全服活动 #"+c.id+" · ":"新建关闭草稿 · ")+c.name+" · 账本版本 "+payload.revision;
+  const scope=c.claimScope===1?"每账号一次":"每角色一次";
+  el("review-description").textContent=payload.confirmActive
+    ?(c.enabled?"启用或修改全服赠送活动（"+scope+"）。以后符合条件并合法登录的角色可能收到邮件；":"关闭已启用活动（"+scope+"）。")+"当前操作不会立即发邮件，已送邮件和领取记录保留。"
+    :"仅保存关闭的活动草稿（"+scope+"），不会发放或启用。";
+  el("review-description").textContent+=" 开始："+(c.startUtc??"提交时服务器当前 UTC")+"；结束："+(c.endUtc??"长期")+"。";
+  el("review-parameters").textContent=JSON.stringify({operation:"gift-campaigns-save",payload},null,2);
+  el("review").showModal();giftReviewAwaiting=true;
+  const accepted=await new Promise(resolve=>{
+    reviewAbort=resolve;el("cancel").onclick=()=>resolve(false);el("confirm").onclick=()=>resolve(true);el("review").oncancel=()=>resolve(false);
+  });
+  giftReviewAwaiting=false;reviewAbort=null;if(el("review").open)el("review").close();
+  if(!accepted||!giftCurrent(stamp)||giftEdit!==edit)return;
+  const id=crypto.randomUUID().replaceAll("-","");
+  await run(async()=>{
+    if(!giftCurrent(stamp)||giftEdit!==edit)return;
+    clearGiftEditor();el("gift-receipt").hidden=false;el("gift-request-id").textContent="操作编号 "+id;
+    el("gift-result").textContent="正在提交本次确认…";
+    try{
+      const reply=await api("/api/command",{operation:"gift-campaigns-save",payload,requestId:id});
+      if(!giftCurrent(stamp))return;
+      if(reply.requestId!==id)throw new Error("返回的操作编号未确认。");
+      const confirmed=giftView(reply.data);
+      if(confirmed.revision!==payload.revision+1)throw new Error("返回的活动版本未确认。");
+      renderGiftView(confirmed);
+      el("gift-result").textContent="已保存配置，账本版本 "+confirmed.revision+"。没有立即发送邮件。";
+      notify("赠送活动配置已保存，操作回执已确认。");
+    }catch(error){
+      if(giftCurrent(stamp)){
+        clearGiftSnapshot();el("gift-status").textContent="提交结果需核对，请手动读取活动；不会自动重试。";
+        el("gift-result").textContent="操作未确认："+error.message+"。请先核对活动与上述操作编号，不要直接重复提交。";
+        throw error;
+      }
+    }
+  });
+}
+el("gift-refresh").onclick=()=>run(loadGiftCampaigns);
+el("gift-new").onclick=()=>showGiftEditor(null);
+el("gift-select").onchange=()=>{
+  if(!giftAllowed()||!giftSnapshot||busy||reviewAbort){el("gift-select").value=giftEdit?.id?String(giftEdit.id):"";return;}
+  const value=el("gift-select").value,record=giftSnapshot.campaigns.find(c=>String(c.id)===value);
+  if(record)showGiftEditor(record);else{giftGeneration++;clearGiftEditor();}
+};
+el("gift-edit-cancel").onclick=()=>{if(!busy&&!reviewAbort){giftGeneration++;clearGiftEditor();}};
+el("gift-form").oninput=event=>{
+  if(!giftEdit)return;
+  if(giftReviewAwaiting&&reviewAbort){giftGeneration++;reviewAbort(false);}
+  if(event.target!==el("gift-confirm-active"))el("gift-confirm-active").checked=false;
+  updateGiftConfirmation();
+};
+el("gift-enabled").onchange=()=>{el("gift-confirm-active").checked=false;updateGiftConfirmation();};
+el("gift-confirm-active").onchange=updateGiftConfirmation;
+el("gift-form").onsubmit=event=>{event.preventDefault();void previewGiftCampaign().catch(error=>notify(error.message,true));};
+resetGiftCampaigns(giftSessionCapability);

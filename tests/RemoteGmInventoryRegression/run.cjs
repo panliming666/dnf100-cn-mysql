@@ -21,13 +21,23 @@ const snapshots={
 };
 const career={jobs:[{id:0,name:"测试职业",branches:[{id:1,name:"测试分支",stages:[{id:0,name:"未觉醒"}]}]}],job:0,grow:1,level:100,sp:10,tp:0,tpBonus:0,skills:[]};
 let mode="normal",cargoRequests=[],unexpected=[],heldResolve,heldStart,roleRows=roles,requests=[],writes=[],inboxRequests=[],countsRequests=[];
+let giftCapability, giftRequests=[], giftRevision=7;
+const mockGiftTemplate=()=>({enabled:true,title:"合成标题",body:"合成邮件正文",gold:0,attachments:[]});
+let giftCampaigns=[{id:5,name:"活动<img src=x onerror=bad()>",enabled:true,claimScope:1,
+  startUtc:"2026-12-24T08:00:00+08:00",endUtc:null,newCharacterGift:mockGiftTemplate(),existingCharacterGift:mockGiftTemplate()}];
+function mockGiftView(){
+  return {revision:giftRevision,campaigns:structuredClone(giftCampaigns),
+    counts:giftCampaigns.map(c=>({campaignId:c.id,pending:1,delivered:2,failed:0})),
+    reservations:[{scopeKey:"secret-account-should-not-render",accountId:"private-recipient"}]};
+}
 let checks=0;
 function check(condition,label){assert.ok(condition,label);checks++;console.log("PASS "+label);}
 const dom=new JSDOM(fs.readFileSync(path.join(assets,"index.html"),"utf8"),{url:"https://gm.test/",runScripts:"outside-only"});
 const context=dom.getInternalVMContext(),win=dom.window,doc=win.document;
 win.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
 win.HTMLDialogElement.prototype.close=function(){this.open=false;};
-Object.defineProperty(win.crypto,"randomUUID",{value:()=> "00000000-0000-4000-8000-000000000001"});
+let uuidCount=0;
+Object.defineProperty(win.crypto,"randomUUID",{value:()=> "00000000-0000-4000-8000-"+String(++uuidCount).padStart(12,"0")});
 const byId=id=>doc.getElementById(id);
 const evaluate=source=>vm.runInContext(source,context);
 const rows=()=>Array.from(doc.querySelectorAll("#inventory-rows tr"));
@@ -43,12 +53,32 @@ async function waitIdle(){
 win.fetch=async (url,options)=>{
   const reply=(data,status=200)=>({ok:status>=200&&status<300,status,json:async()=>data});
   assert.equal(options.credentials,"same-origin");
-  if(url==="/api/session")return reply({ok:true,username:"test-admin",csrf:"test-csrf"});
+  if(url==="/api/session")return reply({ok:true,username:"test-admin",csrf:"test-csrf",giftCampaignsEnabled:giftCapability});
   if(url==="/api/logout")return reply({ok:true});
   if(url==="/api/command"&&options.method==="POST"){
     assert.equal(options.headers["X-CSRF-Token"],"test-csrf","read must use existing CSRF flow");
     const body=JSON.parse(options.body),p=body.payload;
     requests.push(body);
+    if(body.operation==="gift-campaigns-read"){
+      giftRequests.push(body);assert.deepEqual(p,{});assert.equal(body.requestId,undefined);
+      if(mode==="hold-gift"){heldStart();await new Promise(resolve=>{heldResolve=resolve;});}
+      if(mode==="expired-gift")return reply({ok:false,error:"会话失效"},401);
+      const view=mockGiftView();
+      if(mode==="bad-gift-view")view.counts[0].campaignId=999;
+      return reply({ok:true,data:view});
+    }
+    if(body.operation==="gift-campaigns-save"){
+      giftRequests.push(body);writes.push(body);
+      assert.ok(body.requestId);assert.deepEqual(Object.keys(p).sort(),["campaign","confirmActive","revision"]);
+      assert.equal(p.revision,giftRevision);
+      if(mode==="failed-gift-save")return reply({ok:false,error:"模拟CAS拒绝"});
+      const campaign=structuredClone(p.campaign);
+      campaign.startUtc??="2026-12-24T08:00:00+08:00";
+      if(campaign.id===0){assert.equal(campaign.enabled,false);campaign.id=6;giftCampaigns.push(campaign);}
+      else giftCampaigns=giftCampaigns.map(c=>c.id===campaign.id?campaign:c);
+      giftRevision++;
+      return reply({ok:true,data:mockGiftView(),requestId:mode==="wrong-gift-receipt"?"wrong":body.requestId});
+    }
     if(body.requestId){writes.push(body);return reply({ok:true,data:{message:"synthetic receipt"}});}
     if(body.operation==="gm-counts"){
       countsRequests.push(body);
@@ -303,6 +333,111 @@ async function main(){
       "expired session clears counter table and owner label");
   check(countsRequests.every(r=>!r.requestId&&Object.keys(r.payload).sort().join(",")==="accountId,characterId")&&
       writes.length===2&&unexpected.length===0,"only existing explicit counter reads plus unchanged prior synthetic mail/restore writes");
+
+  // Actual gift UI uses only the new optional campaign routes. An old or
+  // explicitly false session never exposes controls or performs a probe.
+  check(giftRequests.length===0&&byId("gift-campaign-panel").hidden&&byId("gift-link").hidden,
+    "old authenticated responses have no implicit capability or gift request");
+  async function giftLogin(flag){
+    giftCapability=flag;mode="normal";
+    byId("login-form").elements.username.value="test-admin";byId("login-form").elements.password.value="synthetic-password";
+    byId("login-form").dispatchEvent(new win.Event("submit",{bubbles:true,cancelable:true}));await waitIdle();
+  }
+  await giftLogin(false);
+  byId("gift-refresh").click();await waitIdle();
+  check(byId("gift-campaign-panel").hidden&&byId("gift-link").hidden&&giftRequests.length===0,
+    "explicit disabled capability keeps UI hidden and does not probe gift routes");
+  evaluate("showSession(null)");await giftLogin(true);
+  check(!byId("gift-campaign-panel").hidden&&!byId("gift-link").hidden&&byId("gift-details").hidden&&giftRequests.length===0,
+    "authenticated opt-in exposes only explicit read, not auto fetch or draft");
+  check(!Array.from(byId("native-operation").options).some(o=>o.value.startsWith("gift-campaigns-")),
+    "new routes are not added to the generic role operation selector");
+  byId("gift-refresh").click();await waitIdle();
+  const gifts=()=>Array.from(byId("gift-rows").querySelectorAll("tr"));
+  check(giftRequests.length===1&&giftRequests[0].operation==="gift-campaigns-read"&&
+    Object.keys(giftRequests[0].payload).length===0&&!giftRequests[0].requestId&&gifts().length===1&&
+    byId("gift-revision").textContent.includes("7"),"explicit read uses exact empty payload, not selected role or write GUID");
+  check(gifts()[0].textContent.includes("活动<img src=x onerror=bad()>")&&gifts()[0].textContent.includes("1 / 2 / 0")&&
+    !byId("gift-campaign-panel").querySelector("img,svg,script")&&!byId("gift-campaign-panel").textContent.includes("secret-account-should-not-render"),
+    "campaign names are literal safe DOM and only aggregate counts are shown");
+  mode="bad-gift-view";byId("gift-refresh").click();await waitIdle();mode="normal";
+  check(gifts().length===0&&byId("gift-details").hidden&&byId("gift-new").disabled&&byId("gift-status").textContent.includes("失败"),
+    "misbound campaign aggregate response clears editable state and refuses stale values");
+  byId("gift-refresh").click();await waitIdle();
+  const initialGiftWrites=writes.length;
+  function setGift(id,value){const el=byId(id);el.value=value;el.dispatchEvent(new win.Event("input",{bubbles:true}));}
+  function toggleGift(id,value){const el=byId(id);el.checked=value;el.dispatchEvent(new win.Event("input",{bubbles:true}));el.dispatchEvent(new win.Event("change",{bubbles:true}));}
+  function chooseGift(id){const el=byId("gift-select");el.value=String(id);el.dispatchEvent(new win.Event("change"));}
+  function submitGift(){byId("gift-form").dispatchEvent(new win.Event("submit",{bubbles:true,cancelable:true}));}
+  async function settleReview(){await new Promise(resolve=>setImmediate(resolve));await waitIdle();}
+  byId("gift-new").click();
+  check(!byId("gift-form").hidden&&byId("gift-enabled").disabled&&!byId("gift-enabled").checked&&writes.length===initialGiftWrites,
+    "explicit new draft defaults closed and cannot directly enable");
+  setGift("gift-name","合成草稿");toggleGift("gift-new-on",true);setGift("gift-new-title","新标题");setGift("gift-new-body","合成正文 <img src=x>");
+  setGift("gift-new-items","3300 2");setGift("gift-start","2026-12-24T12:00:00");
+  submitGift();await settleReview();
+  check(!byId("review").open&&writes.length===initialGiftWrites,"timestamp without explicit timezone is refused before confirmation");
+  setGift("gift-start","2026-12-24T12:00:00+08:00");
+  setGift("gift-new-items","3300 -1");submitGift();await settleReview();
+  check(!byId("review").open&&writes.length===initialGiftWrites,"invalid material amount cannot enter review or send");
+  setGift("gift-new-items","3300 2");submitGift();
+  check(byId("review").open&&byId("review-target").textContent.includes("合成草稿")&&byId("review-target").textContent.includes("7")&&
+    byId("review-description").textContent.includes("关闭")&&writes.length===initialGiftWrites,
+    "draft confirmation displays exact name and prior ledger version without a write");
+  byId("cancel").click();await settleReview();
+  check(writes.length===initialGiftWrites&&!byId("review").open,"cancelled draft review sends no request");
+  submitGift();byId("confirm").click();byId("confirm").click();await settleReview();
+  let last=writes.at(-1);
+  check(writes.length===initialGiftWrites+1&&last.operation==="gift-campaigns-save"&&last.payload.revision===7&&
+    last.payload.campaign.id===0&&!last.payload.campaign.enabled&&!last.payload.confirmActive&&
+    last.payload.campaign.newCharacterGift.attachments[0].itemId===3300&&last.payload.campaign.newCharacterGift.attachments[0].count===2&&
+    !("characterId" in last.payload)&&!byId("gift-receipt").hidden&&byId("gift-request-id").textContent.includes(last.requestId)&&
+    byId("gift-revision").textContent.includes("8"),"double click yields one exact global draft write and durable receipt response projection");
+  check(giftRequests.filter(r=>r.operation==="gift-campaigns-read").length===3&&byId("gift-form").hidden,
+    "saving draft uses returned authoritative version, not an automatic read or editable stale form");
+  chooseGift(6);toggleGift("gift-enabled",true);
+  check(!byId("gift-confirm-block").hidden&&byId("gift-save").disabled,"enabling existing draft requires first independent confirmation");
+  submitGift();await settleReview();
+  check(!byId("review").open&&writes.length===initialGiftWrites+1,"programmatic submit cannot skip first confirmation");
+  toggleGift("gift-confirm-active",true);setGift("gift-name","合成草稿改名");
+  check(!byId("gift-confirm-active").checked&&byId("gift-save").disabled,"editing after approval clears the active confirmation");
+  toggleGift("gift-confirm-active",true);submitGift();
+  check(byId("review").open&&byId("review-target").textContent.includes("#6")&&byId("review-target").textContent.includes("8")&&
+    byId("review-description").textContent.includes("全服")&&writes.length===initialGiftWrites+1,
+    "second confirmation explicitly shows global campaign id, exact revision and activation");
+  byId("cancel").click();await settleReview();
+  check(writes.length===initialGiftWrites+1,"cancellation at second enable confirmation never submits");
+  submitGift();byId("confirm").click();await settleReview();
+  last=writes.at(-1);
+  check(writes.length===initialGiftWrites+2&&last.payload.confirmActive===true&&last.payload.campaign.id===6&&last.payload.campaign.enabled===true&&
+    last.payload.revision===8&&byId("gift-revision").textContent.includes("9"),
+    "only both explicit confirmations submit active update against authoritative revision");
+  chooseGift(6);toggleGift("gift-enabled",false);
+  check(!byId("gift-confirm-block").hidden&&byId("gift-save").disabled,"closing an already active campaign is also an explicitly confirmed edit");
+  toggleGift("gift-confirm-active",true);submitGift();
+  check(byId("review-description").textContent.includes("关闭已启用"),"closing review states it preserves prior mail and receipts");
+  mode="wrong-gift-receipt";byId("confirm").click();await settleReview();mode="normal";
+  last=writes.at(-1);
+  check(writes.length===initialGiftWrites+3&&byId("gift-details").hidden&&byId("gift-form").hidden&&
+    byId("gift-request-id").textContent.includes(last.requestId)&&byId("gift-result").textContent.includes("未确认")&&
+    giftRequests.filter(r=>r.operation==="gift-campaigns-read").length===3,
+    "wrong operation receipt clears editable state and retains exact uncertain request id without auto retry");
+  byId("gift-refresh").click();await waitIdle();
+  check(byId("gift-revision").textContent.includes("10")&&gifts().length===2,"user can explicitly refresh and verify uncertain result");
+  chooseGift(5);toggleGift("gift-confirm-active",true);submitGift();
+  check(byId("review").open,"active edit confirmation open before session invalidation");
+  evaluate("showSession(null)");await settleReview();
+  check(!byId("review").open&&byId("gift-campaign-panel").hidden&&byId("gift-receipt").hidden&&byId("gift-request-id").textContent===""&&writes.length===initialGiftWrites+3,
+    "session invalidation cancels open global review, clears drafts and receipt, no new write");
+  await giftLogin(true);
+  mode="hold-gift";const giftStarted=new Promise(resolve=>{heldStart=resolve;});
+  byId("gift-refresh").click();await giftStarted;
+  evaluate("showSession(null)");heldResolve();await waitIdle();mode="normal";
+  check(byId("gift-campaign-panel").hidden&&gifts().length===0&&byId("gift-details").hidden&&byId("gift-form").hidden,
+    "held old-session gift response cannot repaint hidden panel or restore old draft");
+  await giftLogin(false);
+  check(byId("gift-campaign-panel").hidden&&byId("gift-link").hidden&&writes.length===initialGiftWrites+3&&unexpected.length===0,
+    "later session without capability has no inherited data; existing old routes and writes preserved");
   console.log("GM_INVENTORY_DOM_PASS "+checks+" assertions");
 }
 main().catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>win.close());
