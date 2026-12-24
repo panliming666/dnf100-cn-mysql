@@ -23,6 +23,7 @@ jobs:
             100CN/02-开发源码/RemoteTransport
             tests/FullFeatureRegression
             tests/GmPersonalReadMySqlRegression
+            tests/NativeRaidMySqlRegression
           sparse-checkout-cone-mode: true
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
@@ -31,7 +32,9 @@ jobs:
         run: dotnet build tests/FullFeatureRegression -c Release -m:1 /p:UseSharedCompilation=false
       - name: Build local GM personal read integration project
         run: dotnet build tests/GmPersonalReadMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Execute four isolated synthetic MySQL suites
+      - name: Build native raid admission integration project
+        run: dotnet build tests/NativeRaidMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
+      - name: Execute five isolated synthetic MySQL suites
         shell: bash
         run: |
           set -euo pipefail
@@ -77,7 +80,7 @@ jobs:
           test "$(docker inspect --format '{{index .Config.Labels "cn100-audit"}}' "$cid")" = "$marker"
           test "$(docker port "$cid" 3306/tcp)" = '127.0.0.1:33360'
           printf "CREATE USER 'cn100_audit'@'%%' IDENTIFIED BY '%s';\n" "$pass" | sql
-          for mode in native-options-feedback trade mailbox-read-recovery gm-personal-read; do
+          for mode in native-options-feedback trade mailbox-read-recovery gm-personal-read native-raid; do
             schema="dnf100_audit_$(date -u +%Y%m%d_%H%M%S)"
             [[ "$schema" =~ ^dnf100_audit_[0-9]{8}_[0-9]{6}$ ]]
             printf "CREATE DATABASE %s CHARACTER SET utf8mb4 COLLATE utf8mb4_bin; GRANT SELECT,INSERT,UPDATE,DELETE,CREATE,ALTER,INDEX,REFERENCES ON %s.* TO 'cn100_audit'@'%%';\n" "$schema" "$schema" | sql
@@ -85,6 +88,9 @@ jobs:
             echo "BEGIN isolated suite $mode"
             if [[ "$mode" == gm-personal-read ]]; then
               CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/GmPersonalReadMySqlRegression -c Release --no-build
+            elif [[ "$mode" == native-raid ]]; then
+              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeRaidMySqlRegression -c Release --no-build
+              python3 -c 'import json,sys; j=json.load(open(sys.argv[1])); print("Synthetic raid wire observation summary:"); print(json.dumps({"complete":j["complete"],"runs":[{"mode":r["mode"],"first":r["first"],"players":r["players"],"start":[{"timerIndex":p["timerIndex"],"stateIndex":p["stateIndex"]} for p in r["start"]],"entry":[p["timer"] for p in r["entry"]],"load":[p["timer"] for p in r["loads"]]} for r in j["runs"]]},ensure_ascii=False))' "artifacts/native-raid-mysql/$schema/raid-wire-observations.json"
             else
               CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/FullFeatureRegression -c Release --no-build -- "--$mode"
             fi
