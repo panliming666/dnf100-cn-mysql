@@ -69,6 +69,8 @@ jobs:
         run: dotnet run --project tests/EkernClockRegression/EkernClockRegression.csproj -c Release
       - name: Gitee login gift pure activity planning
         run: dotnet run --project tests/GmLoginGiftPlanRegression/GmLoginGiftPlanRegression.csproj -c Release
+      - name: Native quest weapon skill gate
+        run: dotnet run --project tests/NativeWeaponSkillRegression/NativeWeaponSkillRegression.csproj -c Release
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |
