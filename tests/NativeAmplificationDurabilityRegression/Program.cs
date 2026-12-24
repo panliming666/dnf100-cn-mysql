@@ -14,7 +14,7 @@ void Check(bool value,string label)
     Console.WriteLine("PASS "+label);
 }
 const uint Weapon=101040585, Necklace=100300079;
-const uint Crystal=3242, Machine=490020771, Ticket=8233;
+const uint Crystal=3242, Machine=490023466, Ticket=8233;
 const int Bag=9, StartingGold=1000000, PaidPrice=739200, AccessoryPrice=138600;
 Check(RepairCatalog.MaxDurability((int)Weapon)==48 &&
     EquipmentMetadata.WornSlot(Weapon)==11 && EquipmentMetadata.Level(Weapon)==100 &&
@@ -29,8 +29,9 @@ Check(rules.Cost100[4]==92400 &&
     "actual level100 rarity6 ordinary amplification gold 739200");
 Check(rules.Rows[0][14]==Crystal && rules.Rows[0][15]==1 && rules.Rows[0][8]==0,
     "actual first ordinary/portable weapon rank costs one crystal and failure zero");
-Check(CharStore.PortableAmplifier(Machine) && !rules.Tickets.ContainsKey(Machine),
-    "actual portable amplifier kept separate from fixed tickets");
+Check(CharStore.PortableAmplifier(Machine) && !rules.Tickets.ContainsKey(Machine) &&
+    FestivalSupplies.EventOf(Machine)==0,
+    "actual non-event portable amplifier kept separate from fixed tickets");
 Check(rules.Tickets[Ticket].SequenceEqual(new[]{3,100,1,100}),
     "actual fixed +3 ticket separate deterministic qualification");
 var plain=new CharRow(1,"synthetic-amplification",0,"增幅审",100,0,"{}");
