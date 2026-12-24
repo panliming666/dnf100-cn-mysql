@@ -58,7 +58,8 @@ int sequence=0;
 CharStore Reload()=>new(cfg,log,root);
 CharRow Durable(GameSession s)=>Reload().FindCharacter(s.Selected!.Id)!;
 long Count(CharRow row,long id)=>CharStore.GetInventory(row).Where(i=>i.ItemId==id).Sum(i=>i.Count);
-GameSession Role(uint town,uint area,int level,bool quest,int money,int input)
+GameSession Role(uint town,uint area,int level,bool quest,int money,int input,
+    int source=3030,int output=3134,int firstStack=0)
 {
     string account="prodaudit"+(++sequence);
     if(!store.CreateAccount(account,"synthetic-production-audit-only"))throw new InvalidOperationException("fixture account");
@@ -72,9 +73,16 @@ GameSession Role(uint town,uint area,int level,bool quest,int money,int input)
     state["gold"]=money;
     state["completed_quests"]=quest?new JsonArray(3515):new JsonArray();
     var bag=CharStore.GetInventory(row);
-    bag.RemoveAll(i=>i.Slot is 121 or 122 || i.ItemId is 3030 or 3134);
-    if(input>0)bag.Add((121,3030L,input));
-    bag.Add((122,3134L,7));
+    bag.RemoveAll(i=>i.Slot is 121 or 122 || (firstStack>0 && i.Slot==123) ||
+        i.ItemId==source || i.ItemId==output);
+    if(firstStack>0)
+    {
+        if(firstStack>=input)throw new InvalidOperationException("fixture split");
+        bag.Add((121,source,firstStack));
+        bag.Add((123,source,input-firstStack));
+    }
+    else if(input>0)bag.Add((121,source,input));
+    bag.Add((122,output,7));
     string fixture=(string)inventoryMethod.Invoke(null,[state.ToJsonString(),bag])!;
     row=(CharRow?)commit.Invoke(store,[row,fixture])??throw new InvalidOperationException("fixture commit");
     var endpoint=table.Endpoints.First(e=>e.Def.Type==22);
@@ -82,7 +90,7 @@ GameSession Role(uint town,uint area,int level,bool quest,int money,int input)
         AcceptedQuests=CharStore.GetAcceptedQuests(row),Phase="Town",Town=town,Area=area,
         Stream=new MemoryStream(),GamePort=endpoint.Port,X=500,Y=230,Dir=5};
     if(!online.TryAdd(row.Id,s))throw new InvalidOperationException("fixture session");
-    Check(Durable(s)==row && Count(row,3030)==input && Count(row,3134)==7 &&
+    Check(Durable(s)==row && Count(row,source)==input && Count(row,output)==7 &&
         CharStore.GetGold(row)==money,"fixture persisted in fresh MySQL: "+account);
     return s;
 }
@@ -175,6 +183,138 @@ try
     Reject(malformed,Body(0),"zero quantity");
 }
 finally{Cleanup(malformed);}
+// The current embedded product20 export is the oracle for these independent
+// vectors. Do not generate expected fees/products by calling the planner.
+var vectors=new List<(uint Recipe,int Source,int Required,int Price,int Output)>();
+int[] sources=[3030,3028,3142,3027,3151,3156],outputs=[3134,3138,3143,3147,3152,3157],
+    prices=[50,200,1000,1400];
+for(int g=0;g<6;g++)
+    for(int j=0;j<4;j++)
+        vectors.Add(((uint)(5057+4*g+j),sources[g],1,prices[j],outputs[g]+j));
+vectors.AddRange(new (uint,int,int,int,int)[]{(5081,3021,1,1000,3168),(5082,3022,1,1000,3169),
+    (5083,3023,1,1000,3172),(5084,3020,1,1000,3173),(5085,3019,1,1000,3174),
+    (5101,3228,10,1500,3241),(5102,3241,10,2500,3240)});
+const BindingFlags staticMethods=BindingFlags.Static|BindingFlags.NonPublic|BindingFlags.Public;
+var shops=typeof(CharStore).Assembly.GetType("FreshRoot.LevelShops",true)!;
+var catalog=shops.GetMethod("RogerProduct",staticMethods)!;
+var capacity=typeof(CharStore).GetMethod("StackCapacity",staticMethods)!;
+var separate=typeof(CharStore).GetMethod("SeparateCopies",staticMethods)!;
+var allIds=vectors.SelectMany(v=>new[]{v.Source,v.Output}).Distinct().ToArray();
+Check(vectors.Count==31 && allIds.Length==43 && vectors.All(v=>
+{
+    var rule=catalog.Invoke(null,[v.Recipe]);
+    return rule!=null && (int)rule.GetType().GetProperty("Ingredient")!.GetValue(rule)! == v.Source &&
+        (int)rule.GetType().GetProperty("Required")!.GetValue(rule)! == v.Required &&
+        (int)rule.GetType().GetProperty("Gold")!.GetValue(rule)! == v.Price &&
+        (int)rule.GetType().GetProperty("Result")!.GetValue(rule)! == v.Output;
+}),"31 independent original recipe vectors agree with production catalog");
+Check(allIds.All(id=>CharStore.CategoryRange(id).Start==121 &&
+    Convert.ToInt64(capacity.Invoke(null,[Convert.ChangeType(id,capacity.GetParameters()[0].ParameterType)]))==int.MaxValue &&
+    !(bool)separate.Invoke(null,[(long)id])!),"43 actual product20 material classes and stack capacities");
+
+// MySQL has a single world CAS revision rather than a CharRow revision.
+long Revision()
+{
+    using var sql=new MySqlConnection(connection);
+    sql.Open();
+    using var q=new MySqlCommand("SELECT revision FROM cn100_world WHERE singleton=1",sql);
+    return Convert.ToInt64(q.ExecuteScalar());
+}
+byte[] RecipeBody(uint recipe,ushort qty)
+{
+    byte[] body=Body(qty);
+    BinaryPrimitives.WriteUInt32LittleEndian(body,recipe);
+    return body;
+}
+bool VectorAck(byte[] ack,ushort qty,int output,List<(int Slot,long Debit)> debits)
+{
+    if(ack.Length!=2+7*debits.Count+3+153 || ack[0]!=1 || ack[1]!=debits.Count)return false;
+    int at=2;
+    foreach(var d in debits)
+    {
+        if(ack[at]!=0 || BinaryPrimitives.ReadUInt16LittleEndian(ack.AsSpan(at+1))!=d.Slot ||
+            BinaryPrimitives.ReadUInt32LittleEndian(ack.AsSpan(at+3))!=d.Debit)return false;
+        at+=7;
+    }
+    if(!ack.AsSpan(at,3).SequenceEqual(new byte[]{0,1,0}))return false;
+    at+=3;
+    return BinaryPrimitives.ReadUInt16LittleEndian(ack.AsSpan(at))==122 &&
+        BinaryPrimitives.ReadUInt32LittleEndian(ack.AsSpan(at+2))==output &&
+        BinaryPrimitives.ReadUInt32LittleEndian(ack.AsSpan(at+6))==qty;
+}
+void RejectUnchanged(GameSession session,byte[] body,string label)
+{
+    var old=Durable(session);
+    long revision=Revision();
+    byte[] ack=Send(session,body);
+    Check(ack.Length>0 && ack[0]==0 && Durable(session)==old &&
+        store.FindCharacter(old.Id)==old && Revision()==revision,label+" rejected with no world write");
+}
+var requestReader=typeof(CharStore).Assembly.GetType("FreshRoot.RogerProduction",true)!
+    .GetMethod("Read",staticMethods)!;
+var commitProduct=typeof(CharStore).GetMethod("CommitRogerProduct",flags)!;
+foreach(var v in vectors.Where(v=>v.Recipe!=5057))
+{
+    // Four transactions per role: each NPC single and batch. The two
+    // ten-material recipes start with split stacks to exercise debit rows.
+    var s=Role(40,0,63,true,8*v.Price+17,8*v.Required,v.Source,v.Output,
+        v.Required==10?5:0);
+    try
+    {
+        var original=Durable(s);
+        foreach(var entry in new (uint Town,uint Area,ushort Quantity,string Npc)[]
+            {(40,0,1,"Roger"),(40,3,3,"Roger"),(6,0,1,"Melvin"),(6,0,3,"Melvin")})
+        {
+            s.Town=entry.Town;s.Area=entry.Area;
+            var before=Durable(s);
+            long revision=Revision();
+            long remaining=entry.Quantity*v.Required;
+            var debits=new List<(int Slot,long Debit)>();
+            foreach(var i in CharStore.GetInventory(before).Where(i=>i.ItemId==v.Source).OrderBy(i=>i.Slot))
+            {
+                long take=Math.Min(i.Count,remaining);
+                if(take>0)debits.Add((i.Slot,take));
+                remaining-=take;
+            }
+            if(remaining!=0)throw new InvalidOperationException("test input shortage");
+            debits.Add((0,entry.Quantity*v.Price));
+            byte[] ack=Send(s,RecipeBody(v.Recipe,entry.Quantity));
+            var after=Durable(s);
+            var beforeOthers=CharStore.GetInventory(before).Where(i=>i.ItemId!=v.Source && i.ItemId!=v.Output).OrderBy(i=>i.Slot);
+            var afterOthers=CharStore.GetInventory(after).Where(i=>i.ItemId!=v.Source && i.ItemId!=v.Output).OrderBy(i=>i.Slot);
+            Check(VectorAck(ack,entry.Quantity,v.Output,debits) && after==s.Selected &&
+                after==store.FindCharacter(before.Id) && after.Id==original.Id &&
+                Revision()==revision+1 && CharStore.GetGold(after)==CharStore.GetGold(before)-entry.Quantity*v.Price &&
+                Count(after,v.Source)==Count(before,v.Source)-entry.Quantity*v.Required &&
+                Count(after,v.Output)==Count(before,v.Output)+entry.Quantity &&
+                CharStore.GetInventory(after).Single(i=>i.ItemId==v.Output).Slot==122 &&
+                beforeOthers.SequenceEqual(afterOthers),
+                $"recipe {v.Recipe} {entry.Npc} qty {entry.Quantity}: exact debit/ACK/stack and one durable CAS");
+        }
+        RejectUnchanged(s,RecipeBody(v.Recipe,1),$"recipe {v.Recipe} exhausted input");
+        if(v.Required==10)
+        {
+            var winner=Durable(s);
+            long revision=Revision();
+            var request=requestReader.Invoke(null,[RecipeBody(v.Recipe,1)])!;
+            object?[] invokeArgs=[original,6u,0u,request,null,string.Empty];
+            var stale=commitProduct.Invoke(store,invokeArgs);
+            Check(stale==null && invokeArgs[4]==null && Durable(s)==winner &&
+                store.FindCharacter(winner.Id)==winner && Revision()==revision,
+                $"recipe {v.Recipe} stale native transaction cannot commit");
+        }
+    }
+    finally{Cleanup(s);}
+    if(v.Required==10)
+    {
+        var shortInput=Role(40,0,63,true,v.Price,v.Required-1,v.Source,v.Output);
+        try{RejectUnchanged(shortInput,RecipeBody(v.Recipe,1),$"recipe {v.Recipe} nine of ten input");}
+        finally{Cleanup(shortInput);}
+        var shortGold=Role(6,0,63,true,v.Price-1,v.Required,v.Source,v.Output);
+        try{RejectUnchanged(shortGold,RecipeBody(v.Recipe,1),$"recipe {v.Recipe} gold short by one");}
+        finally{Cleanup(shortGold);}
+    }
+}
 Check(store.ValidateDb().Ok && !File.Exists(Path.Combine(root,"state","store.json")),
     "isolated MySQL world validates, no local persistence fallback");
 Console.WriteLine($"Native material production MySQL: {checks} assertions passed (C25 dispatch and real MySQL; no original client or listener).");

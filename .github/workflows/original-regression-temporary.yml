@@ -113,6 +113,8 @@ jobs:
         run: dotnet run --project tests/NativeExpertFixedCubesRegression -c Release
       - name: Native Bobi pet growth pure regression
         run: dotnet run --project tests/NativeBobiPetGrowthRegression -c Release
+      - name: Build native cinematic living integration
+        run: dotnet build tests/NativeCinematic3817LivingMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |
