@@ -3845,9 +3845,10 @@ public sealed partial class GameServer
             }
 			if (s.Selected == null || !s.AcceptedQuests.Contains(quest) || !(TitleBook.Handles(quest) || PetProgress.Steps.ContainsKey(quest) || ExpertJobs.Route(quest) != null || QuestCatalog.ReadyOnAccept(quest) || CharStore.WisdomReady(s.Selected,quest) || quest==SirocoStory.Quest&&CharStore.SirocoStoryReady(s.Selected) || QuestCollectionDrops.Handles(quest) || EpicQuests.IsHunt(quest) || EpicQuests.ClearObjective(quest)!=null || (EpicQuests.IsQuestClear(quest) && EpicQuests.QuestClearReady(s.Selected,quest))))
 			{ await SendAsync(stream,s,1,33,Packets.Fail(7),"quest-trigger33-unproven"); break; }
-			uint rem33 = CharStore.QuestRemaining(s.Selected, quest);
-			var response=new List<byte>{1};Wire.PutU16(response,quest);Wire.PutU32(response,rem33);
-			await SendAsync(stream,s,1,33,response.ToArray(),"hunt-quest-trigger33");
+			var response = Packets.QuestTriggerProgress(s.Selected, quest);
+			if (response == null)
+			{ await SendAsync(stream,s,1,33,Packets.Fail(7),"quest-trigger33-invalid-progress"); break; }
+			await SendAsync(stream,s,1,33,response,"hunt-quest-trigger33");
 			break;
 		}
 		case 34:

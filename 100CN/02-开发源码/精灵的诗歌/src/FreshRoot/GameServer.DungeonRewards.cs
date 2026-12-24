@@ -56,6 +56,10 @@ public sealed partial class GameServer {
    await SendAsync(stream,s,0,14,Packets.GoldWallet14((uint)CharStore.GetGold(s.Selected)),"ground-gold14");
    return true;
   }
+  // Retain only the already committed ordinary-bag delta until the ground
+  // pickup notification has been published. Special inventories stay unchanged.
+  CharRow? committedBag=null;
+  (int Slot,long ItemId,long Count)[]? committedRows=null;
   if(!drop.Picked){
    if(s.MiangRun!=null && (JadeInventory.IsJade(drop.Item)||JadeInventory.IsCompass(drop.Item))){
     var saved=_store.PickMiangDrop(s,drop);
@@ -114,14 +118,22 @@ public sealed partial class GameServer {
      if (s.AcceptedQuests.Contains(6542u) && EquipmentMetadata.Rarity(drop.Item)==0 &&
          EquipmentMetadata.WornSlot(drop.Item) is >=11 and <=23 and not 17)
       await SendAsync(stream,s,0,561,Packets.ActiveQuestList(s.AcceptedQuests,s.Selected),"pickup-title561");
-     foreach(var next in granted)await SendAsync(stream,s,0,14,Packets.UpdateItem14(next.Slot,next.ItemId,next.Count,CharStore.GetUnsealed(row),CharStore.GetDurability(row)),"ground-item14");
+     committedBag=row;committedRows=granted;
      if(s.Land!=null && ((drop.Item==10092844 && s.AcceptedQuests.Contains(13613u)) ||
         (LostLandCN.ForestElixir(drop.Item) && s.AcceptedQuests.Contains(13604u))))
       await SendAsync(stream,s,0,561,Packets.ActiveQuestList(QuestCatalog.EffectiveAccepted(row,s.AcceptedQuests),row),"land-material561");
     }
    }
    s.GroundDrops[drop.Key]=drop;}
-  await SendAsync(stream,s,1,43,new byte[]{1},"ground-pick43");await SendAsync(stream,s,0,39,Packets.GroundPicked(drop,(ushort)s.Selected.Id,drop.Slot),"ground-remove39");return true;
+  await SendAsync(stream,s,1,43,new byte[]{1},"ground-pick43");
+  await SendAsync(stream,s,0,39,Packets.GroundPicked(drop,(ushort)s.Selected.Id,drop.Slot),"ground-remove39");
+  // The ground animation applies its increment locally. Publish the exact
+  // saved count after it, never before it. A receipt replay has no new delta.
+  if(committedBag!=null&&committedRows!=null)
+   foreach(var next in committedRows)
+    await SendAsync(stream,s,0,14,Packets.UpdateItem14(next.Slot,next.ItemId,next.Count,
+        CharStore.GetUnsealed(committedBag),CharStore.GetDurability(committedBag)),"ground-item14");
+  return true;
  }
  // The native movie result grants the saved draw automatically. If any
  // tab is full the same receipt stays pending for town/login recovery.
