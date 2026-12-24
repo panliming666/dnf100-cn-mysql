@@ -41,6 +41,8 @@ jobs:
         run: dotnet run --project tests/GmMailboxHistoryRegression -c Release
       - name: Battle pass period rollback guard
         run: dotnet run --project tests/BattlePassPeriodRegression/BattlePassPeriodRegression.csproj -c Release
+      - name: Native binding decimal format
+        run: dotnet run --project tests/NativeBindingsRegression/NativeBindingsRegression.csproj -c Release
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |
