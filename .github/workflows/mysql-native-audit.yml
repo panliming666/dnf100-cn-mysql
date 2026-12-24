@@ -33,6 +33,7 @@ jobs:
             tests/NativeWeaponSkillRegression
             tests/GmLoginGiftMySqlRegression
             tests/ExileRetryMailMySqlRegression
+            tests/NativeOffHandSkillRegression
           sparse-checkout-cone-mode: true
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
@@ -61,7 +62,9 @@ jobs:
         run: dotnet build tests/GmLoginGiftMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
       - name: Build Exile retry mail integration
         run: dotnet build tests/ExileRetryMailMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Execute fourteen isolated synthetic MySQL suites
+      - name: Build native Vagabond offhand integration
+        run: dotnet build tests/NativeOffHandSkillRegression -c Release -m:1 /p:UseSharedCompilation=false
+      - name: Execute fifteen isolated synthetic MySQL suites
         shell: bash
         run: |
           set -euo pipefail
@@ -107,7 +110,7 @@ jobs:
           test "$(docker inspect --format '{{index .Config.Labels "cn100-audit"}}' "$cid")" = "$marker"
           test "$(docker port "$cid" 3306/tcp)" = '127.0.0.1:33360'
           printf "CREATE USER 'cn100_audit'@'%%' IDENTIFIED BY '%s';\n" "$pass" | sql
-          for mode in native-options-feedback trade mailbox-read-recovery gm-personal-read native-raid story-train native-pickup-cargo native-material-sort native-production native-material-move full-repair-plan native-weapon-skill gm-login-gift exile-retry-mail; do
+          for mode in native-options-feedback trade mailbox-read-recovery gm-personal-read native-raid story-train native-pickup-cargo native-material-sort native-production native-material-move full-repair-plan native-weapon-skill gm-login-gift exile-retry-mail native-offhand-skill; do
             schema="dnf100_audit_$(date -u +%Y%m%d_%H%M%S)"
             [[ "$schema" =~ ^dnf100_audit_[0-9]{8}_[0-9]{6}$ ]]
             printf "CREATE DATABASE %s CHARACTER SET utf8mb4 COLLATE utf8mb4_bin; GRANT SELECT,INSERT,UPDATE,DELETE,CREATE,ALTER,INDEX,REFERENCES ON %s.* TO 'cn100_audit'@'%%';\n" "$schema" "$schema" | sql
@@ -136,6 +139,8 @@ jobs:
               CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/GmLoginGiftMySqlRegression -c Release --no-build
             elif [[ "$mode" == exile-retry-mail ]]; then
               CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/ExileRetryMailMySqlRegression -c Release --no-build
+            elif [[ "$mode" == native-offhand-skill ]]; then
+              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeOffHandSkillRegression -c Release --no-build -- --mysql
             else
               CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/FullFeatureRegression -c Release --no-build -- "--$mode"
             fi
