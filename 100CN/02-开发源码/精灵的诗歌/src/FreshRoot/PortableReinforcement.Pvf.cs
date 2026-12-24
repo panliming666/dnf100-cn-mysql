@@ -107,6 +107,8 @@ public sealed partial class CharStore
         }
         else if (key==toolSlot || !CraftBagRow(row,root,bag,key,item) ||
             !bag.Any(x=>x.Slot==key && x.Count==1)) return null;
+        // Same known-template durability rule as ordinary/portable forging.
+        if (!ForgeDurabilityReady(row,item,key)) return null;
         var old=GetCraftState(row).GetValueOrDefault(key) ?? new CraftState(item);
         if (old.Item!=item || old.GrowthUntil!=0 || old.Type!=0 ||
             (uint)old.Upgrade>=PortableReinforcement.Steps.Length ||
