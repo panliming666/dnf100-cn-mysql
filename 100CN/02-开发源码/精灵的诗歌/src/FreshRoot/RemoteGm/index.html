@@ -44,6 +44,12 @@
           <section class="card" id="testing-shortcuts"><h2>测试快捷操作</h2><p>任务完成券会发到所选角色邮箱；副本和团本次数按当前角色的原生每日、每周计数一次恢复。</p>
             <div class="grid"><label>任务完成券<select id="ticket-kind"><option value="">正在读取 100 原生目录…</option></select></label><label>数量<input id="ticket-count" type="number" min="1" max="99" step="1" value="1"></label></div>
             <div class="actions"><button id="send-ticket" class="primary">核对并发送任务完成券</button><button id="unlock-dungeons">解锁全部副本前置任务</button><button id="reset-counts" class="primary">核对并恢复副本/团本次数</button></div>
+            <div class="actions"><button id="read-counts" type="button">查看现有副本次数</button></div>
+            <p id="counts-status" role="status">请选择角色后手动查询原生管理计数。</p>
+            <div id="counts-details" hidden>
+              <p id="counts-day"></p><p>仅显示当前服务已提供的 18 项管理计数；剩余按管理表上限减去已用次数计算，不代表实际入场资格、团本完整覆盖或历史通关记录。</p>
+              <div class="table-wrap"><table><thead><tr><th>计数项</th><th>周期</th><th>已用</th><th>管理表上限</th><th>管理表剩余</th></tr></thead><tbody id="counts-rows"></tbody></table></div>
+            </div>
             <p>完成券保留原生等级和职业条件。副本前置解锁只补任务标记，不发任务奖励；次数恢复包含普雷、漩涡、希洛克、奥兹玛及周常，需要退到选角界面。</p>
           </section>
           <section class="card" id="career-panel"><div class="section-title"><h2>转职与觉醒</h2><button id="career-refresh">刷新职业</button></div><p id="career-current">选择角色后读取职业。</p>
