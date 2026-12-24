@@ -128,6 +128,8 @@ jobs:
         run: dotnet build tests/NativeLastCharacterRegression -c Release -m:1 /p:UseSharedCompilation=false
       - name: Build native ordinary repair target regression
         run: dotnet build tests/NativeOrdinaryRepairTargetMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
+      - name: Build native Black Crow solo skill reset integration
+        run: dotnet build tests/NativeBlackCrowSoloSkillResetMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |

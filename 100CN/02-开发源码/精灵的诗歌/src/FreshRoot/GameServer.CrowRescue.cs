@@ -70,7 +70,9 @@ public sealed partial class GameServer
             var ack=new List<byte>{1};
             if(op==1853)
             {
-                if(!RoomClearedFor(s) || !run.ResetCooldown(row.Id,s.MapId))
+                // Native solo Fosha can reset before the first kill, but only after loading this room.
+                var soloLoaded=run.EntryDungeon==BlackCrowRun.Solo && run.Mode==6 && s.SpecialPeerReadyMap==s.MapId;
+                if((!RoomClearedFor(s) && !soloLoaded) || !run.ResetCooldown(row.Id,s.MapId))
                 {
                     await Reject();
                     return;
