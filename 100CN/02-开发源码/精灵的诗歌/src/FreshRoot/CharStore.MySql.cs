@@ -21,6 +21,7 @@ public sealed partial class CharStore
     internal object NativeDocumentGate(string key) => nativeDocumentGates.GetOrAdd(key, static _ => new object());
 
     internal byte[]? ReadNativeDocument(string key) => mysql.ReadDocument(key);
+    internal byte[]? PeekNativeDocument(string key) => mysql.PeekDocument(key);
     internal void SaveNativeDocument(string key, byte[] value) => mysql.SaveDocument(key, value);
 
     private FileDb ReadMySqlWorld() => JsonSerializer.Deserialize<FileDb>(mysql.CommittedSnapshot)

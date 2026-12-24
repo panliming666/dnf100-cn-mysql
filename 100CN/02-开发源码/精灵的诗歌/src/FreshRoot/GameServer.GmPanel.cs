@@ -25,6 +25,13 @@ public sealed partial class GameServer
     internal async Task<object> GmPanelAsync(CharRow row,JsonElement request,bool write)
     {
         string panel=request.Required("panel");
+        // The historical reader is an independent local diagnostic, never a
+        // delivery/write panel and never a route that can recover the mailbox.
+        if(panel=="post-history")
+        {
+            if(write)throw new InvalidDataException("邮件历史仅供查看，不支持编辑。");
+            return await GmMailboxHistoryAsync(row,request);
+        }
         var edit=write?request.GetProperty("edit"):default;
         string token=write?request.Required("token"):"";
         void CheckRole()
@@ -75,7 +82,7 @@ public sealed partial class GameServer
             {
                 object data=panel switch{
                     "post"=>new{messages=inbox.Select(m=>new{id=m.Id.ToString(),m.Title,m.Sender,m.CreatedAt,m.Read,m.Saved,
-                      pending=MailHasValue(m),m.Gold,m.Cera,items=m.Items.Select(it=>new{it.ItemId,it.Count,it.Claimed})})},
+                      pending=MailHasValue(m),m.Gold,m.Cera,items=m.Items.Select(it=>new{it.ItemId,it.Count,it.Claimed}).ToArray()}).ToArray()},
                     "jade"=>CharStore.PanelJades(row),
                     "closet"=>CharStore.PanelOutfits(row),
                     _=>new {max=9}};
