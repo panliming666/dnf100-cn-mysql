@@ -97,7 +97,16 @@ public sealed partial class CharStore
                 if(amount+gifts.Count>9)throw new InvalidDataException("每批最多 9 封邮件。");
                 for(int i=0;i<amount;i++)gifts.Add(new(id,1,gear&&(level!=0||type!=0||forge!=0)?new CraftState(id,Type:type,Upgrade:level,Forge:(byte)forge):null));
             }
-            else gifts.Add(new(id,amount));
+            else
+            {
+                // 一封邮件的附件必须能够在原有背包上限内独立领取。
+                // 与普通 GM 邮件使用相同的分片规则，保留面板每批 9 封限制。
+                long chunk=GmMailChunk(row,id);
+                long letters=(amount-1L)/chunk+1;
+                if(letters>9-gifts.Count)throw new InvalidDataException("拆分后每批最多 9 封邮件，请减少数量后分批发放。");
+                for(long left=amount;left>0;left-=Math.Min(left,chunk))
+                    gifts.Add(new(id,checked((int)Math.Min(left,chunk))));
+            }
         }
         if(gifts.Count>9)throw new InvalidDataException("每批最多 9 封邮件。");
         return gifts;
