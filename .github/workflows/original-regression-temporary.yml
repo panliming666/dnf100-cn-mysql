@@ -99,6 +99,10 @@ jobs:
         run: dotnet build tests/NativeRoger21LegalMaterialRegression -c Release -m:1 /p:UseSharedCompilation=false
       - name: Existing skill master expiry pure regression
         run: dotnet run --project tests/NativeSkillMasterExpiryRegression -c Release
+      - name: Native Kiri legal cubes
+        run: dotnet run --project tests/NativeKiriLegalCubesRegression -c Release
+      - name: Build native lost land collection eligibility integration
+        run: dotnet build tests/NativeLostLandCollectionEligibilityMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |
