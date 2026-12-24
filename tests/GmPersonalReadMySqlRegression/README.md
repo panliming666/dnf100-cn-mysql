@@ -10,4 +10,4 @@ dotnet build tests/GmPersonalReadMySqlRegression -c Release -m:1 /p:UseSharedCom
 dotnet run --project tests/GmPersonalReadMySqlRegression -c Release --no-build
 ```
 
-调用真实 GmApplication.Dispatch 和生产原生 MySQL 存储。合成邮件/挂单 fixture 由现有原生模型和 CAS 写入建立；显式邮箱初始化属于测试准备，不属于只读 API。SQL 观察者只 SELECT 五表和文档版本，在内存计算摘要、不输出任何原始记录。验证 205 封邮件、43 个正常在售挂单完整分页、64位字符串编号、同账号不同角色与外账号/错归属隔离、无敏感字段、不改持久数据、不隐式恢复、冷读和旧 CAS 拒绝、真实持久 Pending/标量不一致拒绝、DB 重开后快照不变。预期 45 项断言；以实际 CI 输出为准。仅测试代码，未修改原版业务规则；不代表真实客户端/Windows GM UI 或生产库验收。
+调用真实 GmApplication.Dispatch 和生产原生 MySQL 存储。合成邮件/挂单 fixture 由现有原生模型和 CAS 写入建立；显式邮箱初始化属于测试准备，不属于只读 API。SQL 观察者只 SELECT 五表和文档版本，在内存计算摘要、不输出任何原始记录。验证 205 封邮件、43 个两类物品的正常在售挂单完整分页、按物品编号精确分页且排除其他归属、64位字符串编号、同账号不同角色与外账号/错归属隔离、无敏感字段、不改持久数据、不隐式恢复、冷读和旧 CAS 拒绝、真实持久 Pending/标量不一致拒绝、DB 重开后快照不变。预期 50 项断言；以实际 CI 输出为准。仅测试代码，未修改原版业务规则；不代表真实客户端/Windows GM UI 或生产库验收。
