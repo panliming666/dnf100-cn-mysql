@@ -17,6 +17,8 @@ void Check(bool condition,string name)
 var row=new CharRow(17,"synthetic-owner",0,"Synthetic",40,0,"{}");
 var stateType=typeof(GameServer).GetNestedType("AuctionState",BindingFlags.NonPublic)!;
 var projection=typeof(GameServer).GetMethod("BuildGmMailboxHistoryPage",stat)!;
+var verify=typeof(GameServer).GetMethod("VerifyGmMailboxHistoryDocument",stat)!;
+object Verify(byte[]? saved,object live)=>verify.Invoke(null,[saved,live,row])!;
 var parser=typeof(GameServer).GetMethod("ParseGmMailboxHistoryQuery",stat)!;
 var panel=typeof(GameServer).GetMethod("GmPanelAsync",instance)!;
 var json=new JsonSerializerOptions(JsonSerializerDefaults.Web);
@@ -95,6 +97,30 @@ var frozen=Data(page1).GetProperty("messages")[0];
 Check(frozen.GetProperty("title").GetString()=="original-title"&&
     !frozen.GetProperty("items")[0].GetProperty("claimed").GetBoolean(),"headers and nested items are frozen before serialization");
 Check(Denied(()=>Page(null,row,100,null),"尚未就绪"),"unloaded state is refused, not reconstructed");
+// Simulate a successful durable write and a failed final write which
+// cleared only live Pending. The real verifier must never install or repair it.
+byte[] saved=JsonSerializer.SerializeToUtf8Bytes(state,stateType);
+var verified=Verify(saved,state);
+Check(Data(Page(verified,row,100,null)).GetProperty("total").GetInt32()==205,
+    "confirmed durable owned history is available");
+Check(Denied(()=>Verify(null,state),"持久快照"),"missing native document refuses stale in-memory data");
+Check(Denied(()=>Verify(System.Text.Encoding.UTF8.GetBytes("{"),state),"持久快照"),
+    "malformed native document refuses stale in-memory data");
+string savedText=System.Text.Encoding.UTF8.GetString(saved);
+byte[] Changed(string text)=>System.Text.Encoding.UTF8.GetBytes(text);
+Check(Denied(()=>Verify(Changed(savedText.Insert(1,"\"Pending\":{},")),state),"未确认事务"),
+    "durable pending marker refuses even when live Pending is null");
+Check(Denied(()=>Verify(Changed(savedText.Insert(1,"\"NextId\":1,")),state),"持久快照"),
+    "duplicate envelope field refuses ambiguous durable state");
+Check(Denied(()=>Verify(Changed(savedText.Replace("changed-after-snapshot","durable-only-change")),state),"持久快照"),
+    "durable title differs from in-memory snapshot");
+Check(Denied(()=>Verify(Changed(savedText.Replace("\"GoldClaimed\":false","\"GoldClaimed\":true")),state),"持久快照"),
+    "durable currency claim mismatch refuses the entire retained history");
+Check(Denied(()=>Verify(Changed(savedText.Replace("\"Count\":2","\"Count\":3")),state),"持久快照"),
+    "durable attachment count differs");
+Check(Denied(()=>Verify(Changed(savedText.Replace("synthetic-owner","different-account")),state),"持久快照"),
+    "durable recipient differs, refuses rather than showing partial data");
+Check(JsonSerializer.Serialize(state,stateType)==savedText,"all rejected durable reads preserve live state");
 var pendingField=stateType.GetProperty("Pending")!;
 pendingField.SetValue(state,RuntimeHelpers.GetUninitializedObject(pendingField.PropertyType));
 Check(Denied(()=>Page(state,row,100,null),"未确认事务")&&pendingField.GetValue(state)!=null,
