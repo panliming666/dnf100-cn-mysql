@@ -339,7 +339,7 @@ internal sealed class NativeNameOracle
             mvid=assembly.ManifestModule.ModuleVersionId.ToString("D"),bytes=info.Length,
             sha256=Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant()};
     }
-    private static object[] LoadedIcu()
+    private static (string Version,object[] Libraries) LoadedIcu()
     {
         // This is the synthetic CI process's own mapped libraries, not
         // installed package guesses or a scan of the user's computer.
@@ -358,10 +358,19 @@ internal sealed class NativeNameOracle
                 else paths.Add(name,path);
             }
         }
-        Require(paths.Keys.Any(n=>n.StartsWith("libicuuc.so.",StringComparison.Ordinal))&&
-            paths.Keys.Any(n=>n.StartsWith("libicui18n.so.",StringComparison.Ordinal))&&
-            paths.Keys.Any(n=>n.StartsWith("libicudata.so.",StringComparison.Ordinal)),
-            "Actual versioned loaded ICU libraries unavailable; controlled profile unsupported");
+        string[] prefixes=["libicuuc.so.","libicui18n.so.","libicudata.so."];
+        var versions=new List<string>();
+        foreach(string prefix in prefixes)
+        {
+            var matches=paths.Keys.Where(n=>n.StartsWith(prefix,StringComparison.Ordinal)).ToArray();
+            Require(matches.Length==1,"Actual loaded ICU library is absent or ambiguous: "+prefix);
+            string version=matches[0][prefix.Length..];
+            Require(version.Length>0&&version.Split('.').All(part=>part.Length>0&&part.All(char.IsAsciiDigit)),
+                "Actual ICU library version suffix is not numeric");
+            versions.Add(version);
+        }
+        Require(versions.Distinct(StringComparer.Ordinal).Count()==1,
+            "Actual loaded ICU uc/i18n/data libraries have different versions");
         var result=new List<object>();
         foreach(var (name,path) in paths)
         {
@@ -369,23 +378,60 @@ internal sealed class NativeNameOracle
             using var stream=info.OpenRead();
             result.Add(new{name,bytes=info.Length,sha256=Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant()});
         }
-        return result.ToArray();
+        return (versions[0],result.ToArray());
     }
     private byte[] Profile()
     {
         Require(RuntimeInformation.IsOSPlatform(OSPlatform.Linux)&&RuntimeInformation.ProcessArchitecture==Architecture.X64&&
-            Environment.Version.Major==10,"Only the controlled Linux X64 .NET10 oracle profile is supported");
+            RuntimeInformation.FrameworkDescription==".NET 10.0.16"&&Environment.Version.Major==10&&
+            Environment.Version.Minor==0&&Environment.Version.Build==16,
+            "Only the actual Linux X64 .NET 10.0.16 oracle profile is supported");
         var mode=typeof(CultureInfo).Assembly.GetType("System.Globalization.GlobalizationMode");
-        bool ReadMode(string label)=>mode?.GetProperty(label,BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic)?.GetValue(null)
-            is bool value ? value : throw new InvalidDataException("Actual globalization mode is unavailable: "+label);
-        bool invariant=ReadMode("Invariant"),nls=ReadMode("UseNls");
-        Require(!invariant&&!nls,"This exhaustive artifact is for actual Linux ICU, not NLS or invariant mode");
-        var sort=CultureInfo.GetCultureInfo("en-US").CompareInfo.Version;
-        // The CompareInfo observation above triggers the actual ICU backend.
-        var libs=LoadedIcu();
+        const BindingFlags flags=BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic;
+        bool invariant=mode?.GetProperty("Invariant",flags)?.GetValue(null) is bool value
+            ? value : throw new InvalidDataException("Actual globalization mode is unavailable: Invariant");
+        Require(!invariant,"The exhaustive artifact requires actual non-invariant mode");
+        // Pinned official dotnet/runtime v10.0.16 GlobalizationMode.Unix.cs
+        // e35168cbd5f75ffff71dd4c20c9034e4e41bd0f2 L56 has a constant UseNls
+        // false on Unix. The tested binary did not expose that property.
+        // The exact reflection result is recorded; it is not inferred as an
+        // observed false value or a particular compiler/trimming cause.
+        var nlsProperty=mode?.GetProperty("UseNls",flags);
+        var nlsGetter=mode?.GetMethod("get_UseNls",flags,null,Type.EmptyTypes,null);
+        bool? nlsObserved=null;
+        if(nlsProperty!=null)
+            nlsObserved=nlsProperty.GetValue(null) is bool propertyValue ? propertyValue :
+                throw new InvalidDataException("Actual UseNls property is not Boolean");
+        else if(nlsGetter!=null)
+            nlsObserved=nlsGetter.Invoke(null,null) is bool getterValue ? getterValue :
+                throw new InvalidDataException("Actual UseNls getter is not Boolean");
+        Require(nlsObserved!=true,"The exhaustive artifact cannot use Windows NLS");
+        // Actual non-ASCII comparison and sort version exercise CompareInfo.
+        // The Linux source's non-invariant path loads ICU (or fails); Ordinal.cs
+        // b9ed56a9fb06a4dab8c2f58b286baa38999c4d00 L68–78 then selects
+        // OrdinalCasing. Check real casing outputs from our previous verified
+        // .NET 10.0.16 Linux finite oracle, independent of guessed fold rules.
+        var compare=CultureInfo.GetCultureInfo("en-US").CompareInfo;
+        var sort=compare.Version;
+        Require(compare.Compare("é","É",CompareOptions.IgnoreCase)==0&&sort.FullVersion>0&&sort.SortId!=Guid.Empty,
+            "Actual ICU sort version or non-ASCII culture comparison not verified");
+        Require(StringComparer.OrdinalIgnoreCase.Equals("Σ","ς")&&
+            StringComparer.OrdinalIgnoreCase.Equals("\U00010400","\U00010428")&&
+            !StringComparer.OrdinalIgnoreCase.Equals("K","\u212A")&&
+            !StringComparer.OrdinalIgnoreCase.Equals("S","\u017F"),
+            "Actual ordinal casing probes differ from verified Linux ICU profile");
+        // Require the versioned ICU implementation actually loaded in this
+        // process, not an installed library or a mere globalization default.
+        var (icuVersion,libs)=LoadedIcu();
         var profile=new{schema="NNC1-profile-v1",runtime=RuntimeInformation.FrameworkDescription,
             runtimeVersion=Environment.Version.ToString(),os=RuntimeInformation.OSDescription,
-            architecture=RuntimeInformation.ProcessArchitecture.ToString(),globalizationMode=new{invariant,useNls=nls,backend="ICU"},
+            architecture=RuntimeInformation.ProcessArchitecture.ToString(),
+            globalizationMode=new{invariant,useNlsObserved=nlsObserved,useNlsPropertyPresent=nlsProperty!=null,
+                useNlsGetterPresent=nlsGetter!=null,
+                useNlsEvidence=nlsObserved.HasValue?"reflected runtime value; verified Unix source":"reflection absent in this Linux binary; verified Unix source constant false",
+                unixModeSource="dotnet/runtime v10.0.16 GlobalizationMode.Unix.cs:e35168cbd5f75ffff71dd4c20c9034e4e41bd0f2",
+                ordinalPathSource="dotnet/runtime v10.0.16 Ordinal.cs:b9ed56a9fb06a4dab8c2f58b286baa38999c4d00",
+                backend="ICU",icuVersion,actualCultureProbe=true,actualOrdinalProbes=true},
             sortVersion=new{fullVersion=sort.FullVersion,sortId=sort.SortId.ToString("D")},
             corelib=Fingerprint(typeof(string).Assembly),codePages=Fingerprint(typeof(CodePagesEncodingProvider).Assembly),
             encoding=new{encoding.CodePage,encoding.WebName,encoding.EncodingName,
