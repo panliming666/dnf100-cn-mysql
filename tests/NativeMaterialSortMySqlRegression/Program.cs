@@ -109,7 +109,8 @@ try
         bool plain=Plain(template);
         long capacity=Cap(template);
         var range=CharStore.CategoryRange(template);
-        var binding=AccountCargoPolicy.Binding(template);
+        var binding=(string?)typeof(AccountCargoPolicy).GetMethod("Binding",stat,null,[typeof(long)],null)!
+            .Invoke(null,[template]);
         Check(plain&&capacity==1000&&range.Start==121&&binding=="[free]",
             $"native Seria {template} plain={plain} cap={capacity} tab={range.Start} binding={binding}");
     }
