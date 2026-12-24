@@ -175,12 +175,15 @@
       by("workspace").classList.remove("gm-single");review.hidden=false;
       if(personal){
         if(result.ticket!=null||typeof result.readView!=="string"||!result.readView)throw new Error("只读查询返回无效。");
+        if(view==="auction-own"&&result.readItemId!==(readArgs.itemId??null))throw new Error("拍卖筛选结果已变化，请刷新。");
         full(view==="post-history"?"邮件历史查询":"个人拍卖查询","本机 · "+role.name+" · #"+role.characterId+" · 只读");
         const current=snapshot,target=role;
         mountGmPersonalRead(editor.querySelector(".fields"),view,data,target,options=>{
           if(task||queued||tab!==view||snapshot!==current||selected!==target.characterId||role?.accountId!==target.accountId)return;
-          void load("",null,Object.keys(options).length?{...options,readAccountId:target.accountId,readView:current.readView}:null);
-        });
+          // A filter change starts at page one with no old pagination nonce.
+          const paging=Object.hasOwn(options,"page")||Object.hasOwn(options,"beforeId");
+          void load("",null,Object.keys(options).length?{...options,readAccountId:target.accountId,...(paging?{readView:current.readView}:{})}:null);
+        },view==="auction-own"?result.readItemId:null);
       }else if(tab==="control"){
         by("workspace").scrollTop=0;
         mountGmPanel({role,panel:data.panel,data:data.data,names:result.names||{},editor,review,by,esc,num,val,fmt,valid,
