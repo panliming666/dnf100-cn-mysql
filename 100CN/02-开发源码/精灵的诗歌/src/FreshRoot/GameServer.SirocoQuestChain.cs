@@ -12,12 +12,14 @@ public sealed partial class GameServer {
         packet.Length < 23 || packet[13] != 1 ||
         BitConverter.ToUInt32(packet, 14) != s.MapId || s.MapId == 0)
         return packet;
-    // 极昼 213 → 214 → 215。53501 退回已加载的 53480 时保留退层标志，
-    // 复用原格以保留 scene_53501，避免重新执行开场 213 和清零动作。
-    // N29 +2 负责层切换，+13 独立控制是否重建房间。未完成首载仍发全量。
-    bool whiteNightReturn = packet[2] == 2 && packet[0] == 2 && packet[1] == 2 &&
-        s.DungeonId == 24 && s.MapId == 53480 && s.ActiveDungeonRoute is { Quest:3204, Dungeon:24 };
-    if (packet[2] != 0 && !whiteNightReturn) return packet;
+    // 剧情层退回同格的已加载基础房时保留层切换标志，复用原房间。
+    // N29 +2 负责层切换，+13 独立控制是否重建房间。入层仍发全量，
+    // 未完成首载或缓存地图不匹配时仍发全量，并等待本次 C37 确认。
+    bool storyReturn = packet[2] == 2 && s.ActiveDungeonRoute is { Quest:>0 } route &&
+        route.Dungeon == s.DungeonId && route.Quest == s.SirocoChainQuest &&
+        SirocoQuestChain.CurrentRoom(route,s) is { Layer:false } target &&
+        target.X == packet[0] && target.Y == packet[1];
+    if (packet[2] != 0 && !storyReturn) return packet;
     var cell = (packet[0], packet[1]);
     if (!s.LoadedRooms.TryGetValue(cell, out uint loaded) || loaded != s.MapId)
     {
