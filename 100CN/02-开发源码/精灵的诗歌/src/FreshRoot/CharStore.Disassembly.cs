@@ -41,6 +41,14 @@ public sealed partial class CharStore
             !inv.Any(i => i.Slot == slot && i.Count == 1 && i.ItemId > 0 && i.ItemId <= uint.MaxValue &&
                 EquipmentMetadata.Rarity(i.ItemId) >= 0))) return false;
 
+        // Restoring the native charm's equipment bag category must not
+        // introduce decomposition without an original charm reward rule.
+        if (inv.Any(i=>slots.Any(slot=>i.Slot==slot) && GiftCatalog.IsNativeCharm(i.ItemId)))
+        {
+            reason = "纹章没有已验证的分解规则。";
+            return false;
+        }
+
         // Rental identity is also enforced by the sale and storage paths. An old
         // save may have lost its per-instance craft marker, so that marker alone
         // cannot authorize consuming a known rental or grant decomposition loot.
