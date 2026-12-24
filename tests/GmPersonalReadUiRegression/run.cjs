@@ -11,7 +11,7 @@ const id="9007199254740993";
 const mail={id,title:"<svg onload=bad()>",sender:"<script>bad()</script>",createdAt:1,expiresAt:2000,
  read:false,saved:false,claimed:false,pending:true,expired:false,gold:10,cera:2,items:[{itemId:3300,count:3,claimed:false}]};
 function mailPage(role,rows=[mail],cursor=id){return {panel:"post-history",readOnly:true,data:{characterId:role.characterId,total:51,messages:rows,nextBeforeId:cursor}};}
-function auctionPage(page=1,enabled=true){return {marketEnabled:enabled,page,pageSize:20,total:enabled?21:0,rows:enabled?[{listingId:id,count:id,itemId:3300,unitPrice:1,totalPrice:3,listedAt:1,expiresAt:2000}]:[]};}
+function auctionPage(page=1,enabled=true,itemId=3300){return {marketEnabled:enabled,page,pageSize:20,total:enabled?21:0,rows:enabled?[{listingId:id,count:id,itemId,unitPrice:1,totalPrice:3,listedAt:1,expiresAt:2000}]:[]};}
 const dom=new JSDOM(read("GM管理.html"),{url:"https://launcher.invalid/GM管理.html#post-history",runScripts:"outside-only"});
 const w=dom.window,d=w.document;
 w.glyph=()=>"";w.scrollTo=()=>{};w.HTMLElement.prototype.scrollIntoView=()=>{};
@@ -25,7 +25,7 @@ const button=label=>[...el("editor").querySelectorAll("button")].find(x=>x.textC
 const last=()=>pending.at(-1);
 let responseSerial=0;
 function reply(request,role,data,error){listener({data:{type:"gm",id:request.id,error,data:error?null:{
- ticket:null,readView:"view"+(++responseSerial),people:[a,b],selected:role.characterId,backend:"synthetic",data}}});}
+ ticket:null,readView:"view"+(++responseSerial),...(request.tab==="auction-own"?{readItemId:request.itemId??null}:{}),people:[a,b],selected:role.characterId,backend:"synthetic",data}}});}
 (async()=>{
  try{
    check(last().tab==="post-history"&&last().kind==="load"&&last().characterId===0,"real menu route uses local read bridge");
@@ -61,12 +61,60 @@ function reply(request,role,data,error){listener({data:{type:"gm",id:request.id,
    // Refresh after failure is an explicit new selection, never a stale cursor.
    el("reloadGm").click();check(last().characterId===0&&last().page===undefined,"failed selection requires fresh query");
    reply(last(),a,auctionPage());await tick();
+   // Existing real UI bridge now carries the read-only API's item filter.
+   for(const invalid of ["0","-1","4294967296","1e2","1.0"," 3","+3","abc"]){
+     const requests=pending.length;
+     el("auctionItemFilter").value=invalid;button("筛选").click();
+     check(pending.length===requests&&text().includes("十进制整数"),"invalid item ID rejected without any host call: "+invalid);
+   }
+   el("auctionItemFilter").value="4294967295";button("筛选").click();
+   check(last().itemId===4294967295&&last().page===undefined&&last().readView===undefined&&last().readAccountId===a.accountId,
+       "max uint filter starts a new first-page query without previous pagination nonce");
+   reply(last(),a,auctionPage(1,true,4294967295));await tick();
+   check(el("auctionItemFilter").value==="4294967295"&&text().includes("筛选 #4294967295"),"applied filter shown exactly");
+   const detached=button("下一页");detached.click();
+   check(last().page===2&&last().itemId===4294967295&&typeof last().readView==="string","filtered paging retains item and current view");
+   reply(last(),a,auctionPage(2,true,4294967295));await tick();
+   button("返回第一页").click();
+   check(last().itemId===4294967295&&last().page===undefined&&last().readView===undefined,"first-page restart preserves current filter without stale view");
+   reply(last(),a,auctionPage(1,true,4294967295));await tick();
+   el("auctionItemFilter").value="3300";
+   el("auctionItemFilter").dispatchEvent(new w.KeyboardEvent("keydown",{key:"Enter"}));
+   check(last().itemId===3300&&last().page===undefined&&last().readView===undefined,"changing filter with Enter starts a new page one");
+   const changed=last(),nChanged=pending.length;detached.click();
+   check(pending.length===nChanged,"detached old-filter page button cannot replay");
+   reply(changed,a,auctionPage(1,true,3300));await tick();
+   button("清除筛选").click();
+   check(last().itemId===null&&last().page===undefined&&last().readView===undefined,"clear starts fresh unfiltered query");
+   reply(last(),a,auctionPage());await tick();
+   check(el("auctionItemFilter").value===""&&!text().includes("筛选 #"),"clear removes prior filter label");
+   // In-flight filtered response cannot carry its item filter into another character.
+   el("auctionItemFilter").value="3301";button("筛选").click();
+   const delayed=last();el("person").value="18";el("person").dispatchEvent(new w.Event("change"));
+   reply(delayed,a,auctionPage(1,true,3301));await tick();
+   check(last().characterId===18&&last().readAccountId===b.accountId&&last().itemId===undefined&&!text().includes("筛选 #3301"),
+       "old filtered reply discarded and role switch clears filter");
+   reply(last(),b,auctionPage());await tick();
+   check(el("auctionItemFilter").value==="","new role starts unfiltered");
+   el("auctionItemFilter").value="3300";button("筛选").click();reply(last(),b,auctionPage(1,true,3300));await tick();
+   el("reloadGm").click();
+   check(last().itemId===undefined&&last().readView===undefined,"refresh resets filter and pagination");
+   reply(last(),b,auctionPage());await tick();
+   el("auctionItemFilter").value="3300";button("筛选").click();reply(last(),b,auctionPage(1,true,3300));await tick();
+   w.location.hash="post-history";await tick();
+   check(last().tab==="post-history"&&last().itemId===undefined,"mail navigation never forwards auction filter");
+   reply(last(),b,mailPage(b,[],null));await tick();
+   check(!el("auctionItemFilter"),"mail history does not expose auction filter controls");
+   w.location.hash="auction-own";await tick();
+   check(last().itemId===undefined&&last().readView===undefined,"reopening auction starts an unfiltered query");
+   reply(last(),b,auctionPage());await tick();
    check(pending.every(x=>x.kind==="load"&&!x.op&&!x.ticket),"no read page sends implicit writes");
    // Directly verify malformed, out-of-scope and unsafe render DTOs.
    const container=d.createElement("div");d.body.append(container);
    assert.throws(()=>w.mountGmPersonalRead(container,"post-history",mailPage(b),a,()=>{}));checks++;
    assert.throws(()=>w.mountGmPersonalRead(container,"post-history",mailPage(a,[{...mail,id:Number(id)}]),a,()=>{}));checks++;
-   check(container.textContent==="","malformed data leaves no prior rows");
+   assert.throws(()=>w.mountGmPersonalRead(container,"auction-own",auctionPage(1,true,3301),a,()=>{},3300));checks++;
+   check(container.textContent==="","malformed or mismatched filter data leaves no prior rows");
    // Static launcher contract only: Windows named pipe integration is not
    // executed by this browser test. Validate exact local guards separately.
    const cs=fs.readFileSync(path.join(root,"LauncherGm.cs"),"utf8");
@@ -74,6 +122,8 @@ function reply(request,role,data,error){listener({data:{type:"gm",id:request.id,
    check(cs.includes("if(!readOnly&&sequence==loadSequence")&&cs.includes("readOnly?null:Guid.NewGuid()"),"read views issue no write ticket");
    check(cs.includes("prior.Pid!=pid||prior.Tab!=tab||prior.Role.characterId!=role.characterId||prior.Role.accountId!=role.accountId"),"server bridge binds paging to service, tab and identity");
    check(cs.includes('game.GmCallAsync(pid,"gm-panel",new{role.characterId,panel="post-history"')&&cs.includes('game.GmCallAsync(pid,"gm-auction-own",new{role.characterId,role.accountId'),"bridge only constructs canonical read payloads");
+   check(cs.includes("prior.ItemId!=auctionFilter")&&cs.includes("pageSize=20,itemId=auctionFilter"),"bridge binds filter to previous view and forwards existing API itemId");
+   check(cs.includes("filter.TryGetUInt32(out uint itemId)")&&cs.includes('if(tab!="auction-own")'),"strict uint filter rejected on mail or malformed input");
    console.log("GM_PERSONAL_READ_UI_REGRESSION_PASS "+checks+" assertions");
  }finally{w.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
