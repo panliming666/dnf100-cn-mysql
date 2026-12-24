@@ -33,6 +33,8 @@ public static partial class QuestCatalog
            d.Children.Length>0&&!EpicQuests.NeedsAllSteps(d.Id))return false;
         return CharacterEligible(row,d.Id)&&BladeSongRestrictions.CanAcceptQuest(row,d.Id);
     }
+    internal static bool GmMainlinePrerequisites(uint id,HashSet<uint> completed)
+        =>ById.Value.TryGetValue(id,out var q)&&RequirementsMet(q,completed);
 }
 
 public static partial class PastQuests
@@ -91,8 +93,9 @@ public static partial class PastQuests
             QuestCatalog.GmMainlineMetadataMatches(q,row)).Select(q=>q.Id).ToHashSet();
         var roots=definitions.Where(q=>q.Parent==0&&q.Epic&&qualified.Contains(q.Id)).OrderBy(q=>q.Id).ToArray();
         var flags=done.ToHashSet();
-        bool Required(Definition q,HashSet<uint> pending)=>q.Required.Length==0||
-            q.Required.Any(g=>g.Length>0&&g.All(id=>flags.Contains(id)||pending.Contains(id)));
+        bool Required(Definition q,HashSet<uint> pending)=>(q.Required.Length==0||
+            q.Required.Any(g=>g.Length>0&&g.All(id=>flags.Contains(id)||pending.Contains(id))))&&
+            QuestCatalog.GmMainlinePrerequisites(q.Id,flags.Concat(pending).ToHashSet());
         bool Conflict(Definition q,uint id)=>q.Collisions.Contains(id)||
             all.TryGetValue(id,out var other)&&other.Collisions.Contains(q.Id)||
             id!=q.Id&&QuestCatalog.NorthmyreChoice(q.Id)&&QuestCatalog.NorthmyreChoice(id);
