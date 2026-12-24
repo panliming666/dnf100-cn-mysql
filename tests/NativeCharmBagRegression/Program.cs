@@ -129,7 +129,7 @@ try
     bool RejectMove(CharRow row,ushort destination,uint code,uint qty,string expected)
     {
         var s=new GameSession{Selected=row,Account=row.AccountId,Authed=true,Phase="Town"};
-        var result=move.Invoke(game,[s,(ushort)3,(uint)charm,destination,code,qty])!;
+        var result=move.Invoke(game,[s,(ushort)3,(uint)charm,destination,code,qty,true])!;
         return Rejected(result,expected) && s.Selected==row;
     }
     Check(RejectMove(first,41,0,1,"cannot move to slot 41") &&
