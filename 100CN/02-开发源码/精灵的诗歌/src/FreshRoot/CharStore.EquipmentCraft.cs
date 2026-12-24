@@ -240,6 +240,9 @@ public sealed partial class CharStore {
   if(material.ItemId is 490710151 or 490710152 &&
       (level is <55 or >100 || !MonthlyMachineCurrent(expected)))return null;
   bool ticketUse=cfg.Tickets.TryGetValue(material.ItemId,out var ticket);
+  // Ordinary and portable amplification share the original full-durability qualification.
+  // Fixed tickets retain their existing independent eligibility rules.
+  if(!ticketUse && !ForgeDurabilityReady(expected,targetItem,key))return null;
   // Amplification guards only protect a destructive amplification.
   // An unsuccessful level ticket can never consume a guard.
   long guard=protectionSlot<0 ? 0 : inv.FirstOrDefault(i=>i.Slot==protectionSlot).ItemId;
