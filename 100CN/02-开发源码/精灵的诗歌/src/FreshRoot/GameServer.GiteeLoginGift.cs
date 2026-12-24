@@ -170,7 +170,7 @@ public sealed partial class GameServer
     }
 
     private bool IsGiteeLoginGiftTownReady(GameSession session,CharRow role)
-        =>CurrentPlayer(session)&&session.Stream!=null&&session.Account==role.AccountId&&
+        =>CurrentPlayer(session)&&session.Stream!=null&&!session.TransportFailed&&session.Account==role.AccountId&&
           session.Selected is {} selected&&selected.Id==role.Id&&selected.AccountId==role.AccountId&&
           CharStore.GetCreated(selected)==CharStore.GetCreated(role)&&session.Phase=="Town"&&
           session.BackpackInitSent&&!session.EntryQuestSyncPending&&!session.TownAvatarRefreshPending&&
@@ -240,7 +240,7 @@ public sealed partial class GameServer
                 if(IsGiteeLoginGiftTownReady(session,role)&&session.Stream is {} stream)
                     await SendMailboxAlarmAsync(stream,session,unread);
             }
-            catch(Exception ex)when(ex is IOException or InvalidDataException or DbException)
+            catch(Exception ex)when(ex is IOException or InvalidDataException or DbException or InvalidOperationException)
             {_log.Write("DIAG login-gift-alarm-failed type="+ex.GetType().Name);}
         }
     }
