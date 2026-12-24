@@ -220,3 +220,66 @@ async function loadInbox(){
 el("inbox-query").oninput=renderInbox;
 el("inbox-state").onchange=renderInbox;
 el("inbox-filter-reset").onclick=()=>{el("inbox-query").value="";el("inbox-state").value="all";renderInbox();};
+
+
+// Existing authenticated gm-counts read, projected only after an explicit
+// click. Limits here are the backend's management table values, not actual
+// admission eligibility. Recovery continues through its original action.
+let countsGeneration=0;
+const nativeCountKeys=new Set([
+  "oculus_daily","oculus_weekly","oculus_reward_weekly","oculus_abyss_reward_daily",
+  "fiend_daily","fiend_weekly","exile_daily","exile_weekly","exile_boss_reward_weekly","exile_card_weekly",
+  "blackcrow_daily","blackcrow_weekly","blackcrow_reward_weekly","blackcrow_final_daily",
+  "blackcrow_daily_522","blackcrow_daily_523","blackcrow_daily_524","blackcrow_daily_525"
+]);
+function clearCounts(message="请选择角色后手动查询原生管理计数。"){
+  countsGeneration++;el("counts-status").textContent=message;
+  el("counts-day").textContent="";el("counts-rows").replaceChildren();el("counts-details").hidden=true;
+}
+function validCountsDay(day){
+  if(typeof day!=="string"||!/^\d{8}$/.test(day))return false;
+  const y=Number(day.slice(0,4)),m=Number(day.slice(4,6)),d=Number(day.slice(6,8));
+  if(y<1000)return false;
+  const date=new Date(Date.UTC(y,m-1,d));return date.getUTCFullYear()===y&&date.getUTCMonth()===m-1&&date.getUTCDate()===d;
+}
+function validCountsRows(rows){
+  if(!Array.isArray(rows)||rows.length!==nativeCountKeys.size)return false;
+  const seen=new Set();
+  for(const row of rows){
+    if(!row||typeof row!=="object"||!nativeCountKeys.has(row.key)||seen.has(row.key)||
+       typeof row.label!=="string"||!row.label.trim()||
+       !Number.isSafeInteger(row.limit)||row.limit<1||row.limit>2147483647||
+       !Number.isSafeInteger(row.value)||row.value<0||row.value>2147483647)return false;
+    seen.add(row.key);
+  }
+  return true;
+}
+async function loadCounts(){
+  clearCounts("正在查询所选角色的原生管理计数…");
+  if(!selected||!csrf){clearCounts();return;}
+  const stamp=targetStamp(),generation=countsGeneration;
+  try{
+    const payload=rolePayload();
+    // The legacy response contains no owner echo: bind it to the current
+    // authorized request, session and explicit selected role identity.
+    const view=await command("gm-counts",payload);
+    if(generation!==countsGeneration||!currentTarget(stamp))return;
+    if(!validCountsDay(view?.day)||!validCountsRows(view?.counts))
+      throw new Error("管理计数结果不完整或格式无效，请重新查询。");
+    el("counts-status").textContent=stamp.role.name+" · "+stamp.role.accountId+" · #"+stamp.role.characterId+" · 原生管理计数快照";
+    el("counts-day").textContent="服务端计数日 "+view.day.slice(0,4)+"-"+view.day.slice(4,6)+"-"+view.day.slice(6,8)+"（中国时间 06:00 刷新日键）";
+    el("counts-rows").replaceChildren(...view.counts.map(row=>{
+      const tr=document.createElement("tr"),caption=document.createElement("td"),key=document.createElement("small");
+      const label=document.createElement("strong");label.textContent=row.label;key.textContent=row.key;caption.append(label,key);tr.append(caption);
+      for(const value of [row.key.includes("_daily")?"每日":"每周",row.value,row.limit,Math.max(0,row.limit-row.value)]){
+        const cell=document.createElement("td");cell.textContent=String(value);tr.append(cell);
+      }
+      return tr;
+    }));
+    el("counts-details").hidden=false;
+  }catch(error){
+    if(generation===countsGeneration)clearCounts("管理计数读取失败，请核对当前角色后重试。");
+    throw error;
+  }
+}
+el("read-counts").onclick=()=>run(loadCounts);

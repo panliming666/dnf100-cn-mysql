@@ -20,7 +20,7 @@ const snapshots={
   202:{bag:[],worn:[],personal:[],size:8,shared:[],capacity:8}
 };
 const career={jobs:[{id:0,name:"测试职业",branches:[{id:1,name:"测试分支",stages:[{id:0,name:"未觉醒"}]}]}],job:0,grow:1,level:100,sp:10,tp:0,tpBonus:0,skills:[]};
-let mode="normal",cargoRequests=[],unexpected=[],heldResolve,heldStart,roleRows=roles,requests=[],writes=[],inboxRequests=[];
+let mode="normal",cargoRequests=[],unexpected=[],heldResolve,heldStart,roleRows=roles,requests=[],writes=[],inboxRequests=[],countsRequests=[];
 let checks=0;
 function check(condition,label){assert.ok(condition,label);checks++;console.log("PASS "+label);}
 const dom=new JSDOM(fs.readFileSync(path.join(assets,"index.html"),"utf8"),{url:"https://gm.test/",runScripts:"outside-only"});
@@ -50,6 +50,28 @@ win.fetch=async (url,options)=>{
     const body=JSON.parse(options.body),p=body.payload;
     requests.push(body);
     if(body.requestId){writes.push(body);return reply({ok:true,data:{message:"synthetic receipt"}});}
+    if(body.operation==="gm-counts"){
+      countsRequests.push(body);
+      if(mode==="hold-counts"){heldStart();await new Promise(resolve=>{heldResolve=resolve;});}
+      if(mode==="expired-counts")return reply({ok:false,error:"管理计数会话失效"},401);
+      const rows=[
+        ["oculus_daily","洞察之眼 · 每日入场",1],["oculus_weekly","洞察之眼 · 每周入场",3],
+        ["oculus_reward_weekly","洞察之眼 · 每周翻牌",2],["oculus_abyss_reward_daily","洞察之眼 · 深渊每日奖励",1],
+        ["fiend_daily","魔界大战 · 每日入场",1],["fiend_weekly","魔界大战 · 每周入场",1],
+        ["exile_daily","流放者山脉 · 每日入场",1],["exile_weekly","流放者山脉 · 每周入场",2],
+        ["exile_boss_reward_weekly","流放者山脉 · 首领奖励",1],["exile_card_weekly","流放者山脉 · 翻牌奖励",1],
+        ["blackcrow_daily","黑鸦之境 · 每日入场",1],["blackcrow_weekly","黑鸦之境 · 每周入场",2],
+        ["blackcrow_reward_weekly","黑鸦之境 · 每周翻牌",1],["blackcrow_final_daily","黑鸦之境 · 每日最终奖励",1],
+        ["blackcrow_daily_522","黑鸦之境 · 每日 522",1],["blackcrow_daily_523","黑鸦之境 · 每日 523",1],
+        ["blackcrow_daily_524","黑鸦之境 · 每日 524",1],["blackcrow_daily_525","黑鸦之境 · 每日 525",1]
+      ].map(([key,label,limit],i)=>({key,label,limit,value:p.characterId===101?([0,1,2,5][i]??0):0}));
+      const view={day:mode==="bad-counts-day"?"20260230":"20261224",counts:rows};
+      if(mode==="unsafe-count-label")rows[0].label="<img src=x onerror=bad()> 原生标记";
+      if(mode==="duplicate-counts")rows[17].key=rows[0].key;
+      if(mode==="negative-counts")rows[1].value=-1;
+      if(mode==="short-counts")rows.pop();
+      return reply({ok:true,data:view});
+    }
     if(body.operation==="inbox"){
       inboxRequests.push(body);
       if(mode==="hold-inbox"){heldStart();await new Promise(resolve=>{heldResolve=resolve;});}
@@ -230,6 +252,57 @@ async function main(){
   check(!byId("login").hidden&&mailRows().length===0&&byId("inbox-details").hidden&&!byId("inbox-status").textContent.includes("synthetic-b"),"mailbox session expiration clears old rows and owner");
   check(inboxRequests.every(r=>!r.requestId&&Object.keys(r.payload).sort().join(",")==="accountId,characterId")&&
       writes.length===1&&unexpected.length===0,"new inbox table never requests a cursor, changes mail, or widens operation set");
+  // Native management counters are not the complete raid/history system.
+  mode="normal";byId("login-form").elements.username.value="test-admin";byId("login-form").elements.password.value="synthetic-password";
+  byId("login-form").dispatchEvent(new win.Event("submit",{bubbles:true,cancelable:true}));await waitIdle();
+  check(countsRequests.length===0&&byId("counts-details").hidden,"new session never reads management counters implicitly");
+  byId("read-counts").click();await waitIdle();
+  check(countsRequests.length===0&&byId("counts-details").hidden,"no explicitly selected character means no counters read");
+  clickRole("测试甲");await waitIdle();
+  check(countsRequests.length===0,"selection loads ordinary views without new counters request");
+  byId("read-counts").click();await waitIdle();
+  const countRows=()=>Array.from(byId("counts-rows").querySelectorAll("tr"));
+  const cell=(r,i)=>countRows()[r].cells[i].textContent;
+  check(countsRequests.length===1&&countsRequests[0].operation==="gm-counts"&&countsRequests[0].payload.characterId===101&&
+      countsRequests[0].payload.accountId==="synthetic-a"&&!countsRequests[0].requestId,
+      "one explicit click uses existing authorized gm-counts read and exact role payload");
+  check(countRows().length===18&&byId("counts-status").textContent.includes("synthetic-a")&&byId("counts-day").textContent.includes("2026-12-24"),
+      "all eighteen current native returned counters and server day are labelled");
+  check(cell(0,0).includes("洞察之眼 · 每日入场")&&cell(0,1)==="每日"&&cell(0,2)==="0"&&cell(0,3)==="1"&&cell(0,4)==="1",
+      "unused daily management counter has its full management-table remainder");
+  check(cell(1,1)==="每周"&&cell(1,2)==="1"&&cell(1,3)==="3"&&cell(1,4)==="2",
+      "partially used weekly counter subtracts actual server values");
+  check(cell(2,2)==="2"&&cell(2,3)==="2"&&cell(2,4)==="0"&&cell(3,2)==="5"&&cell(3,3)==="1"&&cell(3,4)==="0",
+      "full and over-limit actual used values remain visible; no negative remainder or silently rewritten limit");
+  check(byId("counts-details").textContent.includes("不代表实际入场资格")&&byId("counts-details").textContent.includes("历史通关记录")&&
+      !byId("counts-details").querySelector("button,input,select"),"display is management-only, not admission, full raid history or write controls");
+  mode="unsafe-count-label";byId("read-counts").click();await waitIdle();
+  check(countRows()[0].textContent.includes("<img src=x onerror=bad()>")&&!byId("counts-details").querySelector("img,script,svg"),
+      "backend label remains safe literal DOM text");
+  for(const badMode of ["bad-counts-day","duplicate-counts","negative-counts","short-counts"]){
+    mode=badMode;byId("read-counts").click();await waitIdle();
+    check(countRows().length===0&&byId("counts-details").hidden&&byId("counts-status").textContent.includes("失败"),"malformed native counter snapshot rejected: "+badMode);
+  }
+  mode="normal";byId("read-counts").click();await waitIdle();clickRole("测试乙");await waitIdle();
+  check(countRows().length===0&&byId("counts-details").hidden&&!byId("counts-status").textContent.includes("synthetic-a"),"role change clears old counters and owner label");
+  mode="hold-counts";const countsStarted=new Promise(resolve=>{heldStart=resolve;});
+  byId("read-counts").click();await countsStarted;
+  evaluate('people=[{...selected,accountId:"synthetic-other-owner"}];setSelected(people[0])');
+  heldResolve();await waitIdle();mode="normal";
+  check(countRows().length===0&&byId("counts-details").hidden,"late response cannot repaint reused role id from another account");
+  byId("refresh").click();await waitIdle();clickRole("测试甲");await waitIdle();
+  byId("read-counts").click();await waitIdle();const preResetReads=countsRequests.length,preResetWrites=writes.length;
+  byId("reset-counts").click();
+  check(byId("review").open&&writes.length===preResetWrites&&byId("review-target").textContent.includes("synthetic-a"),"existing restore confirmation still requires explicit approval");
+  byId("confirm").click();await new Promise(resolve=>setImmediate(resolve));await waitIdle();
+  check(writes.length===preResetWrites+1&&writes.at(-1).operation==="gm-count-reset"&&writes.at(-1).payload.characterId===101&&
+      writes.at(-1).payload.accountId==="synthetic-a"&&countsRequests.length===preResetReads&&byId("counts-details").hidden,
+      "exact existing restore request only after confirmation, invalidates old view without hidden extra counter fetch");
+  byId("read-counts").click();await waitIdle();mode="expired-counts";byId("read-counts").click();await waitIdle();
+  check(!byId("login").hidden&&countRows().length===0&&byId("counts-details").hidden&&!byId("counts-status").textContent.includes("synthetic-a"),
+      "expired session clears counter table and owner label");
+  check(countsRequests.every(r=>!r.requestId&&Object.keys(r.payload).sort().join(",")==="accountId,characterId")&&
+      writes.length===2&&unexpected.length===0,"only existing explicit counter reads plus unchanged prior synthetic mail/restore writes");
   console.log("GM_INVENTORY_DOM_PASS "+checks+" assertions");
 }
 main().catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>win.close());

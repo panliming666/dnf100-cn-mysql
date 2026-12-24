@@ -15,6 +15,7 @@ function resetRoleViews(){
   selectionEpoch++;
   if(typeof clearInventory==="function")clearInventory();
   if(typeof clearInbox==="function")clearInbox();
+  if(typeof clearCounts==="function")clearCounts();
   if(typeof clearCareerView==="function")clearCareerView();
   if(typeof clearTaskView==="function")clearTaskView(true);
   el("adjust-form").reset();el("mail-form").reset();el("native-form").reset();el("ticket-count").value="1";
@@ -77,6 +78,7 @@ function roleList(){
 async function loadRole(){
   if(typeof clearInventory==="function")clearInventory();
   if(typeof clearInbox==="function")clearInbox();
+  if(typeof clearCounts==="function")clearCounts();
   el("balances").replaceChildren();el("role-name").textContent=selected?.name||"选择一个角色";el("role-detail").textContent=selected?selected.accountId+" · 角色 #"+selected.characterId+" · Lv."+selected.level:"选择后查看余额、疲劳与在线状态。";
   el("online").textContent=selected?(selected.online?"在线":"离线"):"";el("online").classList.toggle("live",!!selected?.online);
   if(!selected)return;
