@@ -99,6 +99,9 @@ internal static class AuthorUpdateAuditCases
             Send(198,body);check(!frames(player).Any(f=>f.Op==440),"duplicate binding save does not create an initialization loop");
             Send(198,NativeGameOptions.Counted(Encoding.ASCII.GetBytes("ATTACK\t99")));
             check(store.ReadNativeOptions(account).Character(player.Selected.Id).Bindings!.SequenceEqual(saved.Bindings)&&!frames(player).Any(f=>f.Op==440),"partial final binding line preserves the previous profile");
+            Send(198,NativeGameOptions.Counted(Encoding.ASCII.GetBytes("ATTACK\tx\n")));
+            check(store.ReadNativeOptions(account).Character(player.Selected.Id).Bindings!.SequenceEqual(saved.Bindings)&&!frames(player).Any(f=>f.Op==440),"non-decimal binding line cannot overwrite the prior profile or send a reset");
+            check(new CharStore(cfg,log,output).ReadNativeOptions(account).Character(player.Selected.Id).Bindings!.SequenceEqual(saved.Bindings),"invalid native key save leaves the prior MySQL snapshot intact");
             check(new NativeCharacterOptions().BindingMessage(10)[0]==1&&new NativeCharacterOptions().BindingMessage(0)[0]==0,"empty creator and ordinary profiles initialize their own actual native maps");
         });
         test("author compact pet egg use refreshes its actual native creature position",()=>
