@@ -8,6 +8,9 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text;
 using System.Threading.Tasks;
+using System.Threading;
+using System.Runtime.CompilerServices;
+using System.Data.Common;
 using P=FreshRoot.GiteeLoginGiftPlanner;
 
 namespace FreshRoot;
@@ -16,7 +19,7 @@ public sealed partial class GameServer
 {
     // The ledger is optional in the existing auction/mailbox document. A
     // default world contains no campaign or gift data and is not migrated.
-    // Internal helpers only: no GM dispatch, remote endpoint or Town hook.
+    // Trusted internal administration only; no GM dispatch or remote endpoint.
     private sealed record GmLoginGiftReservation(P.Receipt Receipt,P.DeliveryPlan FrozenPlan,ulong? MailId=null);
     private sealed record GmLoginGiftLedger(long Revision,long NextCampaignId,
         P.Activity[] Campaigns,GmLoginGiftReservation[] Reservations)
@@ -128,12 +131,117 @@ public sealed partial class GameServer
                 _store.SaveLoginGiftDocumentAtWorldRevision(JsonSerializer.SerializeToUtf8Bytes(state),guarded);
             else if(!SaveAuctionState(state))
                 throw new IOException("邮箱业务账本写入被拒绝。");
+            PublishLoginGiftEnabledHint(next);
         }
         catch(Exception ex)
         {
             state.LoginGiftLedger=prior;
             _log.Write("DIAG login-gift-save-failed type="+ex.GetType().Name);
             throw new IOException("创号赠送账本未确认提交；未改变内存领取名额。",ex);
+        }
+    }
+
+    // Published only from an already locked native state load or confirmed
+    // gift ledger commit. An empty hint makes ordinary heartbeat work O(1)
+    // with no extra native read, lock, or per-session allocation.
+    private long[] _loginGiftEnabledCampaigns=Array.Empty<long>();
+    private readonly ConditionalWeakTable<GameSession,LoginGiftHeartbeat> _loginGiftHeartbeats=new();
+    private sealed class LoginGiftHeartbeat
+    {
+        internal int Role;
+        internal string? Account;
+        internal long Created,LastAttempt;
+        internal bool Busy,Attempted;
+    }
+
+    private void PublishLoginGiftEnabledHint(GmLoginGiftLedger ledger)
+        =>Volatile.Write(ref _loginGiftEnabledCampaigns,ledger.Campaigns.Where(c=>c.Enabled).Select(c=>c.Id).ToArray());
+
+    // The existing SelectMailboxAlarmAsync already loaded and locked this
+    // document. A corrupt optional domain cannot break normal inbox/login.
+    private void LoadLoginGiftEnabledHint(AuctionState state)
+    {
+        try{PublishLoginGiftEnabledHint(CurrentGiftLedger(state));}
+        catch(InvalidDataException)
+        {
+            Volatile.Write(ref _loginGiftEnabledCampaigns,Array.Empty<long>());
+            _log.Write("DIAG login-gift-invalid-ledger");
+        }
+    }
+
+    private bool IsGiteeLoginGiftTownReady(GameSession session,CharRow role)
+        =>CurrentPlayer(session)&&session.Stream!=null&&!session.TransportFailed&&session.Account==role.AccountId&&
+          session.Selected is {} selected&&selected.Id==role.Id&&selected.AccountId==role.AccountId&&
+          CharStore.GetCreated(selected)==CharStore.GetCreated(role)&&session.Phase=="Town"&&
+          session.BackpackInitSent&&!session.EntryQuestSyncPending&&!session.TownAvatarRefreshPending&&
+          !session.NeedTownAvatarResend&&!session.ChannelEntryAreaPending&&session.SpecialRunKind==0&&
+          session.SpecialRunPartyId==0&&!IsAnyRaidChannel(session)&&!IsOculusChannel(session);
+
+    // This helper is only called from the actual, successful C1715 branch,
+    // after entry synchronization. No user-chosen timestamps or campaign
+    // identifiers enter the automatic path.
+    private async Task MaybeGiteeLoginGiftAfterHeartbeatAsync(GameSession session)
+    {
+        long[] active=Volatile.Read(ref _loginGiftEnabledCampaigns);
+        if(active.Length==0||session.Selected is not {} role||!IsGiteeLoginGiftTownReady(session,role))return;
+        var gate=_loginGiftHeartbeats.GetValue(session,static _=>new LoginGiftHeartbeat());
+        lock(gate)
+        {
+            if(gate.Busy)return;
+            long tick=Environment.TickCount64;
+            long created=CharStore.GetCreated(role);
+            if(gate.Role!=role.Id||gate.Account!=role.AccountId||gate.Created!=created)
+            {
+                gate.Role=role.Id;gate.Account=role.AccountId;gate.Created=created;gate.Attempted=false;
+            }
+            if(gate.Attempted&&tick-gate.LastAttempt<2000)return;
+            gate.Busy=true;gate.Attempted=true;gate.LastAttempt=tick;
+        }
+        bool delivered=false;
+        try
+        {
+            foreach(long campaign in active)
+            {
+                if(!IsGiteeLoginGiftTownReady(session,role))break;
+                // A durable pending receipt may already exist on reconnect.
+                // Reuse the exact Stage2 reservation and commit paths; both
+                // recheck owner, readiness, current time and SQL revisions.
+                var reservation=await ReserveGiteeLoginGiftCoreAsync(session,campaign,null,role);
+                string? status=reservation.GetProperty("status").GetString();
+                if(status is not ("Pending" or "ResumePendingForFurtherValidation"))continue;
+                if(!IsGiteeLoginGiftTownReady(session,role))break;
+                var result=await CommitGiteeLoginGiftCoreAsync(session,campaign,null,role);
+                delivered|=result.GetProperty("delivered").GetBoolean();
+            }
+        }
+        catch(Exception ex)when(ex is InvalidDataException or IOException or DbException or JsonException or UnauthorizedAccessException)
+        {
+            // Never refresh the shared auction CAS cache or overwrite the
+            // authoritative world on a stale/uncertain commit. A fresh
+            // service snapshot must reload it through the existing path.
+            _log.Write("DIAG login-gift-heartbeat-failed type="+ex.GetType().Name);
+        }
+        finally
+        {
+            lock(gate)gate.Busy=false;
+        }
+        if(delivered&&IsGiteeLoginGiftTownReady(session,role))
+        {
+            try
+            {
+                var st=await EnsureAuctionStateAsync();int unread;
+                await _auctionLock.WaitAsync();
+                try
+                {
+                    if(!IsGiteeLoginGiftTownReady(session,role))return;
+                    unread=UnreadMailCount(st,role.Id,role.AccountId,AuctionNow());
+                }
+                finally{_auctionLock.Release();}
+                if(IsGiteeLoginGiftTownReady(session,role)&&session.Stream is {} stream)
+                    await SendMailboxAlarmAsync(stream,session,unread);
+            }
+            catch(Exception ex)when(ex is IOException or InvalidDataException or DbException or InvalidOperationException)
+            {_log.Write("DIAG login-gift-alarm-failed type="+ex.GetType().Name);}
         }
     }
 
@@ -182,9 +290,11 @@ public sealed partial class GameServer
         finally{_auctionLock.Release();}
     }
 
-    // Explicit internal reservation only. No mail is queued, no reward or
-    // wallet is granted, and no automatic Town event invokes this helper.
-    internal async Task<JsonElement> ReserveGiteeLoginGiftAsync(GameSession session,long campaignId,DateTimeOffset now)
+    // Explicit internal reservation only. No mail or wallet is granted.
+    internal Task<JsonElement> ReserveGiteeLoginGiftAsync(GameSession session,long campaignId,DateTimeOffset now)
+        =>ReserveGiteeLoginGiftCoreAsync(session,campaignId,now,null);
+
+    private async Task<JsonElement> ReserveGiteeLoginGiftCoreAsync(GameSession session,long campaignId,DateTimeOffset? now,CharRow? readyRole)
     {
         if(!CurrentPlayer(session)||session.Phase!="Town"||session.Selected is not {} selected)
             throw new InvalidDataException("当前角色没有城镇领取资格。");
@@ -202,7 +312,8 @@ public sealed partial class GameServer
             var ledger=CurrentGiftLedger(state);
             var activity=ledger.Campaigns.SingleOrDefault(a=>a.Id==campaignId);
             var roster=world.AccountRoles;
-            var decision=P.Evaluate(activity,current,roster,ledger.Reservations.Select(r=>r.Receipt).ToArray(),now);
+            if(readyRole!=null&&!IsGiteeLoginGiftTownReady(session,readyRole))return JsonSerializer.SerializeToElement(new{status="NotReady",reserved=false});
+            var decision=P.Evaluate(activity,current,roster,ledger.Reservations.Select(r=>r.Receipt).ToArray(),now??DateTimeOffset.UtcNow);
             if(decision.Status!=P.Status.ReadyForFurtherValidation||decision.Plan is not {} plan)
                 return JsonSerializer.SerializeToElement(new{status=decision.Status.ToString(),reserved=false});
             _=NativeLoginGiftItems(plan.Gift,current);
@@ -249,7 +360,10 @@ public sealed partial class GameServer
     // One CAS transaction publishes the one recipient mailbox entry and the
     // delivered receipt together. Failed/ambiguous saves leave durable
     // state authoritative; a stale cached writer cannot overwrite it.
-    internal async Task<JsonElement> CommitGiteeLoginGiftAsync(GameSession session,long campaignId,DateTimeOffset now)
+    internal Task<JsonElement> CommitGiteeLoginGiftAsync(GameSession session,long campaignId,DateTimeOffset now)
+        =>CommitGiteeLoginGiftCoreAsync(session,campaignId,now,null);
+
+    private async Task<JsonElement> CommitGiteeLoginGiftCoreAsync(GameSession session,long campaignId,DateTimeOffset? now,CharRow? readyRole)
     {
         if(!CurrentPlayer(session)||session.Phase!="Town"||session.Selected is not {} selected)
             throw new InvalidDataException("当前角色没有城镇发放资格。");
@@ -267,7 +381,8 @@ public sealed partial class GameServer
             var ledger=CurrentGiftLedger(state);
             var activity=ledger.Campaigns.SingleOrDefault(a=>a.Id==campaignId);
             var roster=world.AccountRoles;
-            var decision=P.Evaluate(activity,current,roster,ledger.Reservations.Select(r=>r.Receipt).ToArray(),now);
+            if(readyRole!=null&&!IsGiteeLoginGiftTownReady(session,readyRole))return JsonSerializer.SerializeToElement(new{status="NotReady",delivered=false});
+            var decision=P.Evaluate(activity,current,roster,ledger.Reservations.Select(r=>r.Receipt).ToArray(),now??DateTimeOffset.UtcNow);
             if(decision.Status!=P.Status.ResumePendingForFurtherValidation||activity==null)
                 return JsonSerializer.SerializeToElement(new{status=decision.Status.ToString(),delivered=false});
             string scope=activity.ClaimScope==P.Scope.PerAccount?"account:"+current.AccountId:
@@ -301,7 +416,6 @@ public sealed partial class GameServer
                 if(state.Mails.Count>beforeCount)state.Mails.RemoveRange(beforeCount,state.Mails.Count-beforeCount);
                 state.NextId=beforeId;throw;
             }
-            // No notification or automatic game action is exposed in this stage.
             return result;
         }
         finally{_auctionLock.Release();}

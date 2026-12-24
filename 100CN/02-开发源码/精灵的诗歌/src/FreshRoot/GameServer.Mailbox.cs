@@ -127,6 +127,7 @@ public sealed partial class GameServer
                     repaired=AlignInbox(st,row,now);
                     saved=SaveInboxHeaders(st,row,repaired>0);
                 }
+                LoadLoginGiftEnabledHint(st);
                 count=UnreadMailCount(st,selected.Id,selected.AccountId,now);
             }
             finally { _auctionLock.Release(); }

@@ -240,7 +240,8 @@ public static partial class QuestCatalog
     public static byte[] Completed(CharRow row)
     {
         var bytes=new byte[30004];BitConverter.GetBytes(30000u).CopyTo(bytes,0);
-        if(row!=null)foreach(uint id in EffectiveCompleted(row))if(id>0&&id<30000)bytes[4+id]=1;
+        if(row!=null)foreach(uint id in EffectiveCompleted(row))if(id>0&&id<30000)
+            bytes[4+id]=FactionQuests.CompletedFlag(row,id);
         return Wire.ZlibCompress(bytes);
     }
     public static IReadOnlyList<uint> Available(CharRow row, ActivityControl activities)

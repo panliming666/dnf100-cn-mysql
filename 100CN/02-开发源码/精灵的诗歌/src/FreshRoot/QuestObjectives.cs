@@ -201,7 +201,8 @@ public sealed partial class CharStore
     internal CharRow AbandonRegularQuest(CharRow row, uint id)
     {
         var active = GetAcceptedQuests(row);
-        if (!active.Contains(id) || EpicQuests.CannotAbandon(id)) return null;
+        if (!active.Contains(id) || EpicQuests.CannotAbandon(id) ||
+            (FactionQuests.Question(id) && GetCompletedQuests(row).Contains(id))) return null;
         var clear = new HashSet<uint> { id };
         if (EpicQuests.NeedsAllSteps(id)) clear.UnionWith(EpicQuests.RequiredSubs(id));
         if (EpicQuests.NeedsAllSteps(EpicQuests.ParentOf(id))) return null;
@@ -214,7 +215,7 @@ public sealed partial class CharStore
         foreach (uint q in clear)
         {
             foreach (string field in new[] { "npc_quest_ready", "epic_hunt_counts", "wisdom_map_ready",
-                "quest_hunt_ready", "quest_clear_counts", "story_map_ready" })
+                "quest_hunt_ready", "quest_clear_counts", "story_map_ready",FactionQuests.QuestionAnswers })
                 (root[field] as JsonObject)?.Remove(q.ToString());
         }
         if (FactionQuests.Handles(id) && FactionQuests.Choice(row) == id && !GetCompletedQuests(row).Contains(id))
