@@ -140,7 +140,11 @@ public sealed partial class GameServer
             s.Selected is not {} row || !row.StateJson.Contains(CharStore.WeeklyRetries,StringComparison.Ordinal) ||
             !CurrentPlayer(s)) return;
         var saved=_store.DeliverWeeklyRetry(row,now,out int slot,out uint item);
-        if (saved==null) return;
+        if (saved==null)
+        {
+            await MaybeDeliverExileRetryMailAsync(s,now);
+            return;
+        }
         ApplyTicketRow(s,saved);
         if (slot<0) return;
         await SendAsync(stream,s,0,14,Packets.UpdateItem14(slot,item,1),"weekly-disconnect-retry14");
