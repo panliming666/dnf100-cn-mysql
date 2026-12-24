@@ -9,3 +9,5 @@ dotnet run --project tests/RogerProductionRegression/RogerProductionRegression.c
 ```
 
 合成数据直接调用生产代码解析、合法地区及真实31项配方规划，验证31项单/批两次、梅尔文同配方同状态与完全相同ACK、63级/3515精确门槛及其他根特区域拒绝、协议delta与原背包不动、锁、容量、分堆及失败边界。未替代实际数据库/客户端验收。
+
+另输出全部43个真实配方输入/产物ID的 CategoryRange、StackCapacity 和 SeparateCopies 实际调用结果，断言材料栏121、int.MaxValue堆叠上限、无需独立实例；若实际规则有例外，先完整打印各ID与异常，不修改生产规则。
