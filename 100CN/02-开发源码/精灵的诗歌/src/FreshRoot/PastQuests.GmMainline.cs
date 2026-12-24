@@ -61,7 +61,7 @@ public static partial class PastQuests
             static bool ReadIds(JsonElement root,string key,HashSet<uint> list)
             {
                 if(!root.TryGetProperty(key,out var array)||array.ValueKind!=JsonValueKind.Array)return false;
-                foreach(var element in array)
+                foreach(var element in array.EnumerateArray())
                     if(!element.TryGetUInt32(out uint id)||id==0||!list.Add(id))return false;
                 return true;
             }
