@@ -17,6 +17,7 @@ internal sealed record StoryScene(uint Quest, uint Dungeon, uint Map, uint Objec
     {
         [3214] = new(3214,26,53536,80459),        // 224 -> custom 0 -> destroy
         [3260] = new(3260,153,70107,69291),       // dummy1.act, independent of the two hunts
+        [3265] = new(3265,154,70174,0,Terminal:109012352), // final scene actor 417
         [3272] = new(3272,33,70147,69292,420),
         [3447] = new(3447,7156,70185,69292),      // dummy2.act ends 2001
         [3449] = new(3449,7157,70350,69292,Fight:70192), // 2002 changes map, 2003 ends
@@ -61,13 +62,14 @@ internal sealed record StoryScene(uint Quest, uint Dungeon, uint Map, uint Objec
     private bool TerminalRemoved(GameSession s)
     {
         if (Terminal == 0 || s.MapId != Map || !s.KilledByMap.TryGetValue(Map,out var removed)) return false;
+        if (Quest == 3265 && s.DungeonEnteredAt == default) return false;
         // The full CN100 room table replaces the old fallback on load.
         // Look up the real placement sent in N29, never an index from a CMT.
         bool terminal = false, trigger = Trigger == 0;
         foreach (var actor in Packets.BaseRoomMonsters(Map))
         {
             if (!removed.Contains(actor.Item1)) continue;
-            if (actor.Item2 == Terminal) terminal = true;
+            if (actor.Item2 == Terminal && (Quest != 3265 || actor.Item1 == 417)) terminal = true;
             if (actor.Item2 == Trigger) trigger = true;
         }
         return terminal && trigger;
@@ -103,6 +105,17 @@ public sealed partial class GameServer
             SirocoQuestChain.CurrentRoom(s.ActiveDungeonRoute!,s)==null ||
             !AwakeningTrial.DeathFrame(body)) return true;
         byte reason = body[68+14*body[30]];
+        // 3265 has one native terminal actor on its last layer. Preserve an
+        // ordinary reason-0 combat report; only explicit scene destruction
+        // can provide the early scene evidence for this quest.
+        if (scene.Quest == 3265)
+        {
+            if (actor != 417 || code != scene.Terminal) return false;
+            if (s.DungeonEnteredAt == default ||
+                SirocoQuestChain.CurrentRoom(s.ActiveDungeonRoute!,s) is not {Id:70174,Layer:true}) return true;
+            if (reason == 0) return s.Phase != "Dungeon" || s.SettlementStarted || s.SettlementPublished;
+            if (reason != 7) return true;
+        }
         bool prop = code == scene.Terminal || scene.Quest == 12421 || Packets.IsExtendedFriend(s.MapId,actor);
         // Real enemies in the fight retain ordinary combat credit. An
         // actor removed by the scene cannot grant a kill, drops or XP.
