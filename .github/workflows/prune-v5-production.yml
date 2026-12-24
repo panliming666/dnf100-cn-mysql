@@ -1,0 +1,24 @@
+name: 清理已合入的梅尔文分支
+on:
+  push:
+    branches: [ci/original-regression-20261224]
+    paths: [.github/workflows/prune-v5-production.yml]
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/workflows
+      - run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "5cce93724c3d1761e6e1bc43b4e7c9c7a63d80e5"
+          git fetch --depth=2 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = "5cce93724c3d1761e6e1bc43b4e7c9c7a63d80e5"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent 2bef9c0e349c870a38c1dd2297d92364632b2e58'
+          test "$(git ls-remote origin refs/heads/feature/melvin-native-production | cut -f1)" = "2bef9c0e349c870a38c1dd2297d92364632b2e58"
+          git push --atomic --force-with-lease=refs/heads/feature/melvin-native-production:2bef9c0e349c870a38c1dd2297d92364632b2e58 origin :refs/heads/feature/melvin-native-production
+          test -z "$(git ls-remote origin refs/heads/feature/melvin-native-production)"
