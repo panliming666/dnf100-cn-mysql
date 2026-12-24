@@ -471,6 +471,19 @@ public static partial class GiftCatalog
                     Definitions.Value.TryGetValue(values[i],out var child) &&
                     Section(child,"stackable type").StartsWith("`[booster selection]`",StringComparison.Ordinal))
                     actual="stackable";
+                // These three original, non-expiring parent STKs also use
+                // [equipment] for selectable child STKs. Keep the exact
+                // category and count; only use the child's native bag type.
+                if(kind=="equipment" && values[i+1]==1 &&
+                    (((source is 10304847 or 10304848) && (values[i] is 10304375 or 10304376)) ||
+                     (source==10155152 && (values[i] is 10155197 or 10155198))))
+                {
+                    if(Kinds.Value.ContainsKey(values[i]) ||
+                        !Definitions.Value.TryGetValue(values[i],out var nativeChild) ||
+                        !Section(nativeChild,"stackable type").StartsWith("`[booster selection]`",StringComparison.Ordinal))
+                        throw new InvalidDataException("本版子礼盒资料不符，保留原礼盒。");
+                    actual="stackable";
+                }
                 // Dorothy's earring and weapon bead boxes list consumables
                 // under [equipment]. The five referenced STKs are enchant waste.
                 if(kind=="equipment" && values[i+1]==1 &&
