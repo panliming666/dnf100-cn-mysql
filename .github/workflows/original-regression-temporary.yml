@@ -126,6 +126,8 @@ jobs:
         run: timeout 240s dotnet run --project tests/NativeNameExhaustiveOracle -c Release -- --exhaustive --emit-chunks
       - name: Build native last character lifecycle integration
         run: dotnet build tests/NativeLastCharacterRegression -c Release -m:1 /p:UseSharedCompilation=false
+      - name: Build native ordinary repair target regression
+        run: dotnet build tests/NativeOrdinaryRepairTargetMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |
