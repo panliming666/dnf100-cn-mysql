@@ -97,6 +97,8 @@ jobs:
         run: dotnet build tests/NativeHuntCountMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
       - name: Build native Roger legacy material integration
         run: dotnet build tests/NativeRoger21LegalMaterialRegression -c Release -m:1 /p:UseSharedCompilation=false
+      - name: Existing skill master expiry pure regression
+        run: dotnet run --project tests/NativeSkillMasterExpiryRegression -c Release
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |
