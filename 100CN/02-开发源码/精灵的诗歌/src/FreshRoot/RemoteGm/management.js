@@ -5,12 +5,17 @@ const taskGrades={epic:"主线",achievement:"成就",side:"外传",title:"称号
 function options(select,rows,value){select.replaceChildren(...rows.map(x=>{const node=document.createElement("option");node.value=x.id;node.textContent=x.name;return node;}));if(value!==undefined)select.value=String(value);}
 function careerBranches(){const job=careerView?.data.jobs.find(x=>x.id===Number(el("career-job").value));options(el("career-branch"),job?.branches||[]);careerStages();}
 function careerStages(){const job=careerView?.data.jobs.find(x=>x.id===Number(el("career-job").value)),branch=job?.branches.find(x=>x.id===Number(el("career-branch").value));options(el("career-stage"),branch?.stages||[]);}
+function clearCareerView(){
+  careerView=null;el("career-current").textContent="选择角色后读取职业。";
+  for(const id of ["career-job","career-branch","career-stage","career-skills"])el(id).replaceChildren();
+  el("career-sp").value="";el("career-tp").value="";
+}
 async function loadCareers(){
-  careerView=null;
-  if(!selected)return;
-  const target=selected.characterId,view=await command("gm-panel",{characterId:target,panel:"careers"});
-  if(selected?.characterId!==target)return;
-  careerView=view;const d=view.data;
+  clearCareerView();
+  if(!selected||!csrf)return;
+  const stamp=targetStamp(),view=await command("gm-panel",{characterId:selected.characterId,panel:"careers"});
+  if(!currentTarget(stamp))return;
+  careerView={...view,stamp};const d=view.data;
   options(el("career-job"),d.jobs,d.job);careerBranches();
   el("career-branch").value=String(d.grow&15);careerStages();el("career-stage").value=String(d.grow>>4);
   const job=d.jobs.find(x=>x.id===d.job),branch=job?.branches.find(x=>x.id===(d.grow&15));
@@ -18,14 +23,22 @@ async function loadCareers(){
   el("career-sp").value=d.sp;el("career-tp").value=d.tpBonus;
   el("career-skills").replaceChildren(...d.skills.map(s=>{const tr=document.createElement("tr");for(const value of [s.id,"Lv."+s.level,s.slot]){const td=document.createElement("td");td.textContent=value;tr.append(td);}return tr;}));
 }
-function careerEdit(edit){try{if(!careerView)throw new Error("请先刷新职业。");void review("gm-panel-edit",{...rolePayload(),panel:"careers",token:careerView.token,edit});}catch(error){notify(error.message,true);}}
-async function loadTasks(page=1){
+function careerEdit(edit){try{if(!careerView||!currentTarget(careerView.stamp))throw new Error("请先刷新职业。");void review("gm-panel-edit",{...rolePayload(),panel:"careers",token:careerView.token,edit});}catch(error){notify(error.message,true);}}
+function clearTaskView(resetFilter=false){
   taskView=null;el("task-confirm-name").value="";el("task-undo-list")?.remove();
-  if(!selected)return;
-  const target=selected.characterId,grade=el("task-grade").value;
-  const view=await command("task-list",{characterId:target,search:el("task-search").value,state:el("task-state").value,grade,page});
-  if(selected?.characterId!==target)return;
-  taskView=view;options(el("task-grade"),[{id:"",name:"全部类别"},...view.grades.map(id=>({id,name:taskGrades[id]||id}))],grade);
+  el("task-rows").replaceChildren();el("task-select-all").checked=false;el("task-page").textContent="";
+  for(const id of ["task-prev","task-next"]){el(id).disabled=true;el(id).dataset.blocked="true";}
+  if(resetFilter){
+    el("task-search-form").reset();options(el("task-grade"),[{id:"",name:"全部类别"}],"");
+  }
+}
+async function loadTasks(page=1){
+  clearTaskView();
+  if(!selected||!csrf)return;
+  const stamp=targetStamp(),grade=el("task-grade").value;
+  const view=await command("task-list",{characterId:selected.characterId,search:el("task-search").value,state:el("task-state").value,grade,page});
+  if(!currentTarget(stamp))return;
+  taskView={...view,stamp};options(el("task-grade"),[{id:"",name:"全部类别"},...view.grades.map(id=>({id,name:taskGrades[id]||id}))],grade);
   el("task-rows").replaceChildren(...view.rows.map(q=>{
     const tr=document.createElement("tr"),check=document.createElement("input");check.type="checkbox";check.value=q.id;check.className="task-choice";check.disabled=q.shared||(!q.canComplete&&q.state!=="completed");check.setAttribute("aria-label","选择任务 "+q.id);
     const cell=document.createElement("td");cell.append(check);tr.append(cell);
@@ -38,7 +51,7 @@ async function loadTasks(page=1){
   el("task-page").textContent="第 "+view.page+" / "+view.pages+" 页 · 匹配 "+view.total+" 项 · 已接 "+view.activeCount+" / 已完成 "+view.completedCount;
 }
 function taskEdit(action,ids){try{
-  if(!taskView)throw new Error("请先刷新任务。");
+  if(!taskView||!currentTarget(taskView.stamp))throw new Error("请先刷新任务。");
   const payload={...rolePayload(),token:taskView.token,action};
   if(action==="reset"||action==="clear-active"){payload.confirmName=el("task-confirm-name").value;if(payload.confirmName!==selected?.name)throw new Error("请填写当前角色名确认清空。");}
   else {payload.ids=ids||Array.from(document.querySelectorAll(".task-choice:checked"),x=>Number(x.value));if(!payload.ids.length)throw new Error("请先选择任务。");}
@@ -57,7 +70,7 @@ el("task-next").onclick=()=>run(()=>loadTasks(Math.min(taskView?.pages||1,(taskV
 el("task-select-all").onchange=event=>{for(const box of document.querySelectorAll(".task-choice:not(:disabled)"))box.checked=event.target.checked;};
 el("task-complete").onclick=()=>taskEdit("complete");el("task-chain").onclick=()=>taskEdit("chain");el("task-uncomplete").onclick=()=>taskEdit("uncomplete");
 el("task-clear-active").onclick=()=>taskEdit("clear-active");el("task-reset").onclick=()=>taskEdit("reset");
-el("task-history").onclick=()=>run(async()=>{const view=await command("gm-history",rolePayload());print(view);const target=el("task-undo-list");target?.remove();const area=document.createElement("div");area.id="task-undo-list";area.className="actions";for(const record of view.items){const button=document.createElement("button");button.textContent=record.time+" · "+record.label+(record.conflict?"（"+record.conflict+"）":" · 撤销");button.disabled=!!record.conflict;button.dataset.blocked=String(!!record.conflict);button.onclick=()=>{void review("gm-undo",{...rolePayload(),snapshot:record.id});};area.append(button);}el("task-history").parentElement.append(area);});
+el("task-history").onclick=()=>run(async()=>{const stamp=targetStamp(),view=await command("gm-history",rolePayload());if(!currentTarget(stamp))return;print(view);const target=el("task-undo-list");target?.remove();const area=document.createElement("div");area.id="task-undo-list";area.className="actions";for(const record of view.items){const button=document.createElement("button");button.textContent=record.time+" · "+record.label+(record.conflict?"（"+record.conflict+"）":" · 撤销");button.disabled=!!record.conflict;button.dataset.blocked=String(!!record.conflict);button.onclick=()=>{if(currentTarget(stamp))void review("gm-undo",{...rolePayload(),snapshot:record.id});};area.append(button);}el("task-history").parentElement.append(area);});
 
 
 // Use only the existing authenticated, CSRF-checked read command. The cargo

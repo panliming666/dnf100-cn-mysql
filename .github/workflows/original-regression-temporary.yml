@@ -100,6 +100,8 @@ jobs:
             /100CN/02-开发源码/RemoteTransport/*.cs
             /tests/GmPersonalReadUiRegression/
             /tests/GmRoleFilterUiRegression/
+            /100CN/02-开发源码/精灵的诗歌/src/FreshRoot/RemoteGm/
+            /tests/RemoteGmInventoryRegression/run.cjs
             /tests/RemoteGmInventoryRegression/package.json
             /tests/RemoteGmInventoryRegression/package-lock.json
           sparse-checkout-cone-mode: false
@@ -109,6 +111,7 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund --prefix tests/RemoteGmInventoryRegression
           node tests/GmPersonalReadUiRegression/run.cjs
           node tests/GmRoleFilterUiRegression/run.cjs
+          npm test --prefix tests/RemoteGmInventoryRegression
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
           dotnet-version: '10.0.405'
