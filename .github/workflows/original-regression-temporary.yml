@@ -103,6 +103,8 @@ jobs:
         run: dotnet run --project tests/NativeKiriLegalCubesRegression -c Release
       - name: Build native lost land collection eligibility integration
         run: dotnet build tests/NativeLostLandCollectionEligibilityMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
+      - name: Native skill master cascade pure regression
+        run: dotnet run --project tests/NativeSkillMasterCascadeRegression -c Release
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |
