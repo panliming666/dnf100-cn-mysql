@@ -1,0 +1,29 @@
+name: 清理已合入艾肯计数与BUG文档分支
+on:
+  push:
+    branches: [ci/original-regression-20261224]
+    paths: [.github/workflows/prune-ekern-counts-docs.yml]
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/workflows
+      - run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "3a80e8414c5935bc627b5490b52754c5315d3da5"
+          git fetch --depth=3 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = "3a80e8414c5935bc627b5490b52754c5315d3da5"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent 5129628fd56a5f95e320269788ddc60d01c967de'
+          git cat-file -p 5129628fd56a5f95e320269788ddc60d01c967de | grep -Fx 'parent 238580f7c770fe611084465fd83e50d0661978ff'
+          test "$(git ls-remote origin refs/heads/feature/remote-gm-native-counts-view | cut -f1)" = "238580f7c770fe611084465fd83e50d0661978ff"
+          git cat-file -p 5129628fd56a5f95e320269788ddc60d01c967de | grep -Fx 'parent 384945f82cf4e7c312e0926d35cc29d58688ec57'
+          test "$(git ls-remote origin refs/heads/feature/ekern-clock-guard | cut -f1)" = "384945f82cf4e7c312e0926d35cc29d58688ec57"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent 7f960ed0d94367efd980ef453b92dbbeb9167a8d'
+          test "$(git ls-remote origin refs/heads/feature/awakening-legacy-ticket-audit | cut -f1)" = "7f960ed0d94367efd980ef453b92dbbeb9167a8d"
+          git push --atomic --force-with-lease=refs/heads/feature/remote-gm-native-counts-view:238580f7c770fe611084465fd83e50d0661978ff --force-with-lease=refs/heads/feature/ekern-clock-guard:384945f82cf4e7c312e0926d35cc29d58688ec57 --force-with-lease=refs/heads/feature/awakening-legacy-ticket-audit:7f960ed0d94367efd980ef453b92dbbeb9167a8d origin :refs/heads/feature/remote-gm-native-counts-view :refs/heads/feature/ekern-clock-guard :refs/heads/feature/awakening-legacy-ticket-audit
+          test -z "$(git ls-remote origin refs/heads/feature/remote-gm-native-counts-view refs/heads/feature/ekern-clock-guard refs/heads/feature/awakening-legacy-ticket-audit)"
