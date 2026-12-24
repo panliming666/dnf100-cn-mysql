@@ -1,6 +1,7 @@
 "use strict";
 const el=id=>document.getElementById(id);
 let csrf="",people=[],selected=null,busy=false,ticketCatalog=[],sessionEpoch=0,selectionEpoch=0,reviewAbort=null;
+let giftSessionCapability=false;
 const reads=["status","characters","accounts","gold-status","cera-status","fatigue-status","inbox","quests","events-status","gm-panel","gm-counts","gm-gear","gm-history","item-options","quest-ticket-list","receipt","full-receipt","quest-preview","task-list"];
 const writes=["gold","cera","fatigue","level","mail","gm-panel-edit","quest-dungeons","quest-complete","quest-uncomplete","events-update","gm-count-set","gm-count-reset","gm-gear-set","gm-undo","quest-ticket-send","quest-level","full-prepare","full-mail","task-edit"];
 for(const name of [...reads,...writes]){const option=document.createElement("option");option.value=name;option.textContent=(reads.includes(name)?"查询 · ":"写入 · ")+name;el("native-operation").append(option);}
@@ -41,6 +42,8 @@ async function api(path,body){
 }
 function showSession(session){
   sessionEpoch++;csrf=session?.csrf||"";people=[];selected=null;ticketCatalog=[];
+  giftSessionCapability=!!csrf&&session?.giftCampaignsEnabled===true;
+  if(typeof resetGiftCampaigns==="function")resetGiftCampaigns(giftSessionCapability);
   resetRoleViews();resetRoleFilter();roleList();
   el("ticket-kind").replaceChildren();el("account-form").reset();el("login-form").reset();
   el("summary").textContent="正在读取服务状态…";el("login").hidden=!!session;
