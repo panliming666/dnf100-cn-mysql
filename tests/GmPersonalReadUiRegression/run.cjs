@@ -17,7 +17,7 @@ const w=dom.window,d=w.document;
 w.glyph=()=>"";w.scrollTo=()=>{};w.HTMLElement.prototype.scrollIntoView=()=>{};
 const pending=[];let listener=null;
 Object.defineProperty(w,"chrome",{value:{webview:{postMessage(raw){pending.push(JSON.parse(raw.slice(3)));},addEventListener(name,fn){if(name==="message")listener=fn;}}}});
-w.eval([read("GM管理.js"),read("GM个人查询.js"),read("GM操作.js"),"window.mountGmPersonalRead=mountGmPersonalRead;"].join("\n"));
+w.eval([read("GM管理.js"),read("GM个人查询.js"),read("GM角色筛选.js"),read("GM操作.js"),"window.mountGmPersonalRead=mountGmPersonalRead;"].join("\n"));
 const tick=()=>new Promise(resolve=>w.setTimeout(resolve,0));
 const el=id=>d.getElementById(id);
 const text=()=>el("editor").textContent;
