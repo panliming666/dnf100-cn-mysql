@@ -245,8 +245,8 @@ public sealed partial class CharStore
             // A legitimate hand-in during a clock rollback still belongs to
             // that period; do not reopen all of its already claimed quests.
             bool nativeCollection=id is 2683 or 2901 or 2902 or 4099 or 4100 or 8714 or 10019;
-            bool retained=nativeCollection && root["quest_daily_day"] is JsonValue saved &&
-                saved.TryGetValue<string>(out var previous) &&
+            bool retained=nativeCollection && root["quest_daily_day"] is JsonValue savedPeriod &&
+                savedPeriod.TryGetValue<string>(out var previous) &&
                 DateOnly.TryParseExact(previous,"yyyyMMdd",System.Globalization.CultureInfo.InvariantCulture,
                     System.Globalization.DateTimeStyles.None,out _) &&
                 string.CompareOrdinal(previous,day)>0;
