@@ -38,10 +38,13 @@ foreach(int key in new[]{Bag,Worn})
 }
 Check(RepairCatalog.MaxDurability(400330435)==0 && CharStore.ForgeDurabilityReady(Fixture(Bag,0),400330435,Bag),
     "new gate leaves existing no-repair metadata policy alone");
-Check(WeaponCraftCN.Energy==Energy && WeaponCraftCN.Furnace(Furnace) &&
-    WeaponCraftCN.Cost(Fixture(Bag,48),Weapon,0,false)==66 &&
-    WeaponCraftCN.Cost(Fixture(Bag,48),Weapon,0,true)==1 && WeaponCraftCN.Success[0]==10000,
-    "actual ordinary and portable forge costs and deterministic first rank");
+Check(WeaponCraftCN.Energy==Energy && WeaponCraftCN.Furnace(Furnace),
+    "actual ordinary energy and portable furnace templates");
+int ordinaryCost=WeaponCraftCN.Cost(Fixture(Bag,48),Weapon,0,false);
+Check(ordinaryCost==71,"actual level100 rarity6 ordinary first-rank cost (51 x 1.4, truncated): "+ordinaryCost);
+int portableCost=WeaponCraftCN.Cost(Fixture(Bag,48),Weapon,0,true);
+Check(portableCost==1,"actual portable first-rank cost: "+portableCost);
+Check(WeaponCraftCN.Success[0]==10000,"deterministic first rank");
 Console.WriteLine($"Native forge durability: {checks} pure assertions.");
 if(args.Length==0)return;
 if(args is not ["--mysql"])throw new InvalidOperationException("Use no argument for pure checks or --mysql for the isolated real C430 regression.");
@@ -155,7 +158,7 @@ try
             });
         }
         string label=(portable?"portable":"ordinary")+" "+(worn?"worn":"bag");
-        Check(cost>0 && cost<=stock,label+" eligible target and matching source");
+        Check(cost==(portable?1:71) && cost<=stock,label+" eligible target and matching source");
         foreach(int damaged in new[]{47,0})
         {
             Apply(s,Reset(damaged));
