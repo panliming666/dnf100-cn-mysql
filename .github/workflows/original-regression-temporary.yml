@@ -87,6 +87,8 @@ jobs:
         run: dotnet run --project tests/NativeRepairToolSceneRegression -c Release
       - name: GM internal mainline planning only
         run: dotnet run --project tests/GmMainlinePreviewRegression -c Release
+      - name: Native amplification durability qualification
+        run: dotnet run --project tests/NativeAmplificationDurabilityRegression -c Release
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |
