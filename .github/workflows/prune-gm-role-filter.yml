@@ -1,0 +1,30 @@
+name: 删除已合并本机角色筛选分支
+on:
+  push:
+    branches: ['ci/original-regression-20261224']
+    paths: ['.github/workflows/prune-gm-role-filter.yml']
+permissions:
+  contents: read
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: true
+          sparse-checkout: .github/workflows
+          sparse-checkout-cone-mode: true
+      - name: Verify exact dev and merged feature before deletion
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = 'be6d479606e318217a7f2b318d027218710a9ec1'
+          git fetch --depth=2 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = 'be6d479606e318217a7f2b318d027218710a9ec1'
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent 718462600eb7479d2efe175144ba355d0bf6d0a5'
+          test "$(git ls-remote origin refs/heads/feature/gm-local-role-filter | cut -f1)" = '718462600eb7479d2efe175144ba355d0bf6d0a5'
+          git push --atomic '--force-with-lease=refs/heads/feature/gm-local-role-filter:718462600eb7479d2efe175144ba355d0bf6d0a5' origin ':refs/heads/feature/gm-local-role-filter'
+          test -z "$(git ls-remote origin refs/heads/feature/gm-local-role-filter)"
