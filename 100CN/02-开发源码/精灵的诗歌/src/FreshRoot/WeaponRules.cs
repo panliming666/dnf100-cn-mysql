@@ -19,9 +19,9 @@ internal static partial class WeaponRules
     // Keep the narrow template list; do not infer a family's requirements.
     private static int QuestWeaponSkill(long item) => item switch
     {
-        102030225 or 402030091 => 34, // boxing glove
-        106040148 or 106040494 => 91, // broom
-        109040035 or 409040106 => 83, // kunai
+        102030225 or 402030091 or 102030227 => 34, // boxing glove
+        106040148 or 106040494 or 106040150 => 91, // broom
+        109040035 or 409040106 or 109040037 => 83, // kunai
         _ => 0
     };
 
