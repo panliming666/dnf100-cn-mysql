@@ -98,7 +98,7 @@ public sealed partial class GameServer {
   s.Phase=="Town" && CurrentPlayer(s) && s.Selected is {} row && s.AcceptedQuests.Contains(id) &&
   CharStore.GetAcceptedQuests(row).Contains(id) && !CharStore.GetCompletedQuests(row).Contains(id) &&
   QuestCatalog.CharacterEligible(row,id) && QuestCatalog.RequirementsMet(row,id) &&
-  !CharStore.WisdomReady(row,id);
+  LevelStory.ChildNpcRangeAllowed(row,id) && !CharStore.WisdomReady(row,id);
 
  private async Task RetryStoryWalkAsync(Stream stream,GameSession s){
   if(s.PendingStoryWalk is not {} pending)return;
