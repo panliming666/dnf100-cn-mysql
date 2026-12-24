@@ -4,7 +4,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 namespace FreshRoot;
-public static class PastQuests
+public static partial class PastQuests
 {
     public sealed record Definition(uint Id,int Level,string Job,int Grow,int Awakening,bool Epic,uint Parent,uint[] Children,uint[][] Required,uint[] Collisions,int[][] Targets,int[][] NonTargets,int[][] Answers);
     private static readonly Lazy<Definition[]> Data=new(()=>{using var s=typeof(PastQuests).Assembly.GetManifestResourceStream("FreshRoot.past-quests.json");return JsonSerializer.Deserialize<Definition[]>(s);});
