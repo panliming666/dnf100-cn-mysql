@@ -476,7 +476,7 @@ internal sealed class NativeNameOracle
             payloadCrc32=crc.ToString("x8"),binarySha256=Hash(bin),profileSha256=Hash(profile),
             headerCounts=new{singleEntries=SingleCount,doubleEntries=DoubleCount,fourRanges=ranges.Count,ordinalPairs=pairs.Count,
                 utf16FlagBytes=2*FlagBytes,canonicalScalars=success,scalarScan=scanned},
-            reverseVerification=new{single=probeSingle,double=probeDouble,four=probeFour,canonical=probeCanonical,
+            reverseVerification=new{single=probeSingle,@double=probeDouble,four=probeFour,canonical=probeCanonical,
                 multiTokenExact=probeMulti,noncanonical=probeRejected,sha256=reverseDigest},
             ordinalVerification=new{representatives=representatives.Count,nontrivialClasses=groups.Count,
                 pairChecks=casePairChecks,contextChecks},
