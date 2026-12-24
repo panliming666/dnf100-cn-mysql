@@ -91,7 +91,8 @@ public sealed partial class CharStore
                 !CraftBagRow(row,root,bag,toolSlot,machine.ItemId)) return null;
         }
         else if (toolSlot>=0 && (machine.ItemId!=KiriUpgrade.ClearCube ||
-            machine.Count<=0 || LockedForCraft(root,toolSlot) || bag.Count(x=>x.Slot==toolSlot)!=1))
+            machine.Count<=0 || !AllowedBagPosition(row,KiriUpgrade.ClearCube,toolSlot) ||
+            LockedForCraft(root,toolSlot) || bag.Count(x=>x.Slot==toolSlot)!=1))
             return null;
         int part=EquipmentMetadata.WornSlot(item);
         if (part is <11 or 17 or >23 || EquipmentMetadata.Level(item) is <1 or >100 ||
@@ -133,7 +134,8 @@ public sealed partial class CharStore
                 .OrderBy(x=>x.Slot==toolSlot ? 0 : x.Slot==fixedSlot ? 1 : 2)
                 .ThenBy(x=>x.Slot).ToArray())
             {
-                if (cube.Slot<3 || LockedForCraft(root,cube.Slot) || bag.Count(x=>x.Slot==cube.Slot)!=1)
+                if (cube.Slot<3 || !AllowedBagPosition(row,KiriUpgrade.ClearCube,cube.Slot) ||
+                    LockedForCraft(root,cube.Slot) || bag.Count(x=>x.Slot==cube.Slot)!=1)
                     continue;
                 int take=(int)Math.Min(cube.Count,need);
                 if (!ConsumeCraft(bag,cube.Slot,cube.ItemId,take)) return null;

@@ -63,6 +63,12 @@ public sealed partial class CharStore {
      completed??=GetCompletedQuests(expected).ToHashSet();
      if(!QuestCatalog.CharacterEligible(expected,id)||completed.Contains(id)||
         !EpicQuests.CanUseStep(id,active,completed))break;
+     // These three original Lost Land collection quests have separate
+     // level/prerequisite gates from the level-25 island admission. A
+     // retained active quest after a level or prerequisite edit does not
+     // authorize a new task item until its own qualification is restored.
+     if(id is 13607 or 13611 or 13612 &&
+        (expected.Level<(id==13607?35:55)||!QuestCatalog.RequirementsMet(expected,id)))break;
      required=QuestCollectionDrops.Required(q);
      inv??=GetInventory(expected);
     }
