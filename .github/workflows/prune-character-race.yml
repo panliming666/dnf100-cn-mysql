@@ -1,0 +1,24 @@
+name: 清理已合入C# 并发建角回归分支
+on:
+  push:
+    branches: [ci/original-regression-20261224]
+    paths: [.github/workflows/prune-character-race.yml]
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/workflows
+      - run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "3c741be356eb1453a54f21121c289fe7bdf13f38"
+          git fetch --depth=2 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = "3c741be356eb1453a54f21121c289fe7bdf13f38"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent 90c7e0a15e32dfb1d27b6bba515a57c6f80be2ea'
+          test "$(git ls-remote origin refs/heads/feature/native-creation-race-regression | cut -f1)" = "90c7e0a15e32dfb1d27b6bba515a57c6f80be2ea"
+          git push --atomic --force-with-lease=refs/heads/feature/native-creation-race-regression:90c7e0a15e32dfb1d27b6bba515a57c6f80be2ea origin :refs/heads/feature/native-creation-race-regression
+          test -z "$(git ls-remote origin refs/heads/feature/native-creation-race-regression)"
