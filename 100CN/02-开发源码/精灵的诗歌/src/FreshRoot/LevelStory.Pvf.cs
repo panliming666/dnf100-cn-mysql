@@ -6,7 +6,9 @@ internal static partial class LevelStory
     // 3617 starts with 3680 at Kargon. Like 3610, this child has
     // [complete npc index] -1. The existing event hand-in checks the
     // conversation and both material stacks before activating 3681.
-    public static bool EventStep(uint id) => id is 3609 or 3610 or 5149 or 3613 or 3472 or 3474 or 3817 or 3680 or 3687 or 3688 or 3689 or 3693 or 3767;
+    // 3729's second child (3763) also has no turn-in NPC. Its NPC79
+    // dialogue and four cube stacks are required by the regular hand-in.
+    public static bool EventStep(uint id) => id is 3609 or 3610 or 5149 or 3613 or 3472 or 3474 or 3817 or 3680 or 3687 or 3688 or 3689 or 3693 or 3763 or 3767;
     public static uint SceneFlag(uint id) => id switch
     {
         6211 => 6218,
