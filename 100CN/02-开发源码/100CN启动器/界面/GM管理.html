@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="桌面.css"><link rel="stylesheet" href="内置窗口.css">
 <link rel="stylesheet" href="GM拓展.css?v=1.0"><link rel="stylesheet" href="GM控制台.css?v=1.0">
 <script defer src="内置窗口.js"></script><script defer src="GM活动.js?v=1.0"></script><script defer src="任务名称.js"></script>
-<script defer src="GM控制台.js?v=1.0"></script><script defer src="GM个人查询.js?v=1.0"></script><script defer src="GM操作.js?v=1.0"></script>
+<script defer src="GM控制台.js?v=1.0"></script><script defer src="GM个人查询.js?v=1.0"></script><script defer src="GM角色筛选.js?v=1.0"></script><script defer src="GM操作.js?v=1.0"></script>
 </head><body class="gm-page">
 <main class="gm-preview">
 <div class="hall">
@@ -30,6 +30,13 @@
     <a href="#mail" id="toolsLink">角色管理</a><a href="#control" id="consoleLink">GM 控制台</a>
     <a href="#index">功能一览</a><a href="#ideas">拓展工具</a>
   </nav>
+</div>
+<div id="gmRoleFilter" class="gm-role-filter" hidden>
+  <label for="roleFilterQuery">筛选角色</label>
+  <input id="roleFilterQuery" class="control" type="search" maxlength="512" autocomplete="off" aria-keyshortcuts="Alt+k" aria-describedby="roleFilterStatus" placeholder="角色名 / 账号 / #角色编号，可一次输入多项" disabled>
+  <select id="roleFilterOnline" class="control" aria-label="按在线状态筛选" disabled><option value="all">全部状态</option><option value="online">只看在线</option><option value="offline">只看离线</option></select>
+  <button id="roleFilterReset" type="button" class="btn" disabled>清除筛选</button>
+  <p id="roleFilterStatus" role="status"></p>
 </div>
 <section id="index" class="pane book">
 <div class="titlerow"><div><h1>功能一览</h1><p>点名称直接打开工具，点详情查看适用条件和操作说明。</p></div>

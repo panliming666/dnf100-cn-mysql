@@ -210,3 +210,10 @@
 #dungeonList>div{display:grid;grid-template-columns:62px minmax(0,1fr) auto;align-items:center;gap:7px;line-height:1.5;border-bottom:1px solid var(--rule);padding:8px 12px}
 #dungeonList small{color:var(--sun);max-width:85px;text-align:right}
 #dungeonList>p{padding:0 12px;color:var(--dim)}
+
+/* Current local GM role list only: filters do not change the operation target. */
+.gm-role-filter{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 16px;color:var(--dim);border-bottom:1px solid var(--steel);font-size:13px}
+.gm-role-filter[hidden]{display:none}
+.gm-role-filter>input{flex:1 1 240px;min-width:120px}
+.gm-role-filter>select{flex:0 1 auto}
+.gm-role-filter>p{flex:1 0 100%;margin:0;line-height:1.4}
