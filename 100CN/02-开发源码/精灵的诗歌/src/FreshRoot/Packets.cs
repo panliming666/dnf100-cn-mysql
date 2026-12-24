@@ -11137,9 +11137,22 @@ public static partial class Packets
 		foreach (uint num2 in array2)
 		{
 			Wire.PutU16(list, (ushort)num2);
-			Wire.PutU32(list, row == null ? 1u : CharStore.QuestRemaining(row, num2));
+			uint progress = 1u;
+			if (row != null && !CharStore.TryQuestRemainingWire(row, num2, out progress))
+				throw new System.IO.InvalidDataException("Unsupported active quest progress");
+			Wire.PutU32(list, progress);
 		}
 		return list.ToArray();
+	}
+
+	internal static byte[]? QuestTriggerProgress(CharRow row, ushort quest)
+	{
+		if (!CharStore.TryQuestRemainingWire(row, quest, out uint progress))
+			return null;
+		var response = new List<byte> { 1 };
+		Wire.PutU16(response, quest);
+		Wire.PutU32(response, progress);
+		return response.ToArray();
 	}
 
 	public static byte[] WorldTreeState()

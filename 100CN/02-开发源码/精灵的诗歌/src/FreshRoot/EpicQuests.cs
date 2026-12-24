@@ -159,6 +159,37 @@ public static partial class EpicQuests
         return counts;
     }
 
+    // Only the wire representation packs objectives. Completion and GM
+    // progress still consume HuntRemaining's ordinary total.
+    internal static uint HuntRemainingWire(CharRow row, uint quest)
+    {
+        if (!HuntMap.Value.TryGetValue(quest, out var def))
+            return HuntRemaining(row, quest);
+        if (def.Targets is { Length: 1 })
+            return HuntRemaining(row, quest);
+        if (def.Targets is not { Length: >= 2 and <= 3 } ||
+            !TryPackHuntRemaining(def, GetHuntCounts(row, quest), out uint packed))
+            throw new System.IO.InvalidDataException("Unsupported multi-target hunt progress");
+        return packed;
+    }
+
+    internal static bool TryPackHuntRemaining(HuntDef def, int[] counts, out uint packed)
+    {
+        packed = 0;
+        if (def.Targets is not { Length: >= 2 and <= 3 } targets ||
+            counts.Length != targets.Length)
+            return false;
+        uint result = 0;
+        for (int i = 0; i < targets.Length; i++)
+        {
+            if (targets[i] is not { Count: >= 1 and <= 511 } target || counts[i] < 0)
+                return false;
+            result |= (uint)Math.Max(0, target.Count - counts[i]) << (9 * i);
+        }
+        packed = result;
+        return true;
+    }
+
     public static uint HuntRemaining(CharRow? row, uint quest)
     {
         if (row == null || !HuntMap.Value.TryGetValue(quest, out var def)) return 1u;

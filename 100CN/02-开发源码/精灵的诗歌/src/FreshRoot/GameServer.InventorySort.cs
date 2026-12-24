@@ -22,8 +22,10 @@ public sealed partial class CharStore {
   return true;
  }
 
- public CharRow SortInventory(CharRow expected,uint category,uint order)
+ public CharRow SortInventory(CharRow expected,uint category,uint order)=>SortInventory(expected,category,order,out _);
+ internal CharRow SortInventory(CharRow expected,uint category,uint order,out bool merged)
  {
+  merged=false;
   int first=category switch{1=>9,2=>65,3=>121,4=>177,9=>289,10=>233,_=>-1};
   if(expected==null||first<0||order!=0)return null;
   int last=category==9?360:Math.Min(first+31+GetExpansionExtraSlots(expected),first+55);
@@ -42,10 +44,22 @@ public sealed partial class CharStore {
    .ThenByDescending(i=>category==1?EquipmentMetadata.Level(i.ItemId):0)
    .ThenByDescending(i=>category==1?EquipmentMetadata.Rarity(i.ItemId):0)
    .ThenBy(i=>i.ItemId).ThenBy(i=>i.Slot).ToArray();
-  var mapping=selected.Select((item,index)=>(item.Slot,To:positions[index])).ToDictionary(x=>x.Slot,x=>x.To);
-  if(mapping.All(pair=>pair.Key==pair.Value))return expected;
+  var ordered=selected.ToList();
+  Dictionary<int,int> Map(List<(int Slot,long ItemId,long Count)> rows)=>rows.Select((item,index)=>(item.Slot,To:positions[index])).ToDictionary(x=>x.Slot,x=>x.To);
+  var originalMap=Map(ordered);
+  var compact=category is 3 or 10?CoalescePlainSortRows(expected,root,ordered,false,first,last,out _):ordered;
+  bool coalesced=compact!=ordered;
+  var mapping=coalesced?Map(compact):originalMap;
+  if(coalesced&&!SafeCompactedSortMapping(root,ordered,compact,originalMap,mapping,0))
+  {
+   coalesced=false;compact=ordered;mapping=originalMap;
+  }
+  if(!coalesced&&mapping.All(pair=>pair.Key==pair.Value))return expected;
   if(!MoveSortedAttributes(expected,root,mapping))return null;
-  var next=inv.Select(i=>mapping.TryGetValue(i.Slot,out int slot)?(Slot:slot,i.ItemId,i.Count):i).ToList();
+  var selectedSlots=selected.Select(i=>i.Slot).ToHashSet();
+  var next=coalesced?inv.Where(i=>!selectedSlots.Contains(i.Slot))
+   .Concat(compact.Select(i=>(Slot:mapping[i.Slot],i.ItemId,i.Count))).ToList():
+   inv.Select(i=>mapping.TryGetValue(i.Slot,out int slot)?(Slot:slot,i.ItemId,i.Count):i).ToList();
   string state=MoveAdventureTimes(expected,WithInventory(root.ToJsonString(),next),mapping);
   if(category==1 && SkillSwitchCN.Has(expected))
   {
@@ -58,7 +72,9 @@ public sealed partial class CharStore {
        ? p with {Slot=checked((ushort)slot)} : p).ToArray();
    state=SkillSwitchCN.Write(state,registration with {Parts=parts});
   }
-  return CommitCharacterState(expected,state);
+  var saved=CommitCharacterState(expected,state);
+  merged=saved!=null&&coalesced;
+  return saved;
  }
  public CharRow SortTalismanInventory(CharRow expected,uint order){
   if(expected==null||order!=0)return null;
@@ -74,10 +90,21 @@ public sealed partial class CharStore {
   int capacity=GetCargoCapacity(expected);
   if(items.Length>capacity||items.Any(i=>i.Slot<0||i.Slot>=capacity)||items.Select(i=>i.Slot).Distinct().Count()!=items.Length)return null;
   var root=JsonNode.Parse(expected.StateJson).AsObject();
-  var available=new Queue<int>(Enumerable.Range(0,capacity).Where(slot=>!LockedForCraft(root,131072+slot)));
-  var mapping=items.ToDictionary(i=>131072+i.Slot,i=>LockedForCraft(root,131072+i.Slot)?131072+i.Slot:131072+available.Dequeue());
-  if(mapping.All(pair=>pair.Key==pair.Value))return expected;
-  root["personal_cargo_items"]=new JsonArray(items.Select(i=>(JsonNode)new JsonArray(mapping[131072+i.Slot]-131072,i.ItemId,i.Count)).ToArray());
+  var ordered=items.ToList();
+  Dictionary<int,int> Map(List<(int Slot,long ItemId,long Count)> rows)
+  {
+   var available=new Queue<int>(Enumerable.Range(0,capacity).Where(slot=>!LockedForCraft(root,131072+slot)));
+   return rows.ToDictionary(i=>131072+i.Slot,i=>LockedForCraft(root,131072+i.Slot)?131072+i.Slot:131072+available.Dequeue());
+  }
+  var originalMap=Map(ordered);
+  var compact=CoalescePlainSortRows(expected,root,ordered,true,0,capacity-1,out bool merged);
+  var mapping=merged?Map(compact):originalMap;
+  if(merged&&!SafeCompactedSortMapping(root,ordered,compact,originalMap,mapping,131072))
+  {
+   merged=false;compact=ordered;mapping=originalMap;
+  }
+  if(!merged&&mapping.All(pair=>pair.Key==pair.Value))return expected;
+  root["personal_cargo_items"]=new JsonArray(compact.Select(i=>(JsonNode)new JsonArray(mapping[131072+i.Slot]-131072,i.ItemId,i.Count)).ToArray());
   if(!MoveSortedAttributes(expected,root,mapping))return null;
   return CommitCharacterState(expected,MoveAdventureTimes(expected,root.ToJsonString(),mapping));
  }
@@ -90,12 +117,12 @@ public sealed partial class GameServer {
  }
  private static byte[] SortAck(bool ok,uint list){var p=new List<byte>{8};uint v=list;while(v>=128){p.Add((byte)(v|128));v>>=7;}p.Add((byte)v);p.Add(16);p.Add(0);var b=new List<byte>{ok?(byte)1:(byte)0};if(!ok)Wire.PutU16(b,0);Wire.PutU32(b,(uint)p.Count);b.AddRange(p);return b.ToArray();}
  private async Task HandleSortInventoryAsync(Stream stream,GameSession s,byte[] body){
-  uint list=0;CharRow row=null;
+  uint list=0;CharRow row=null;bool mergedMain=false;
   try{
    if(body.Length<10||body.Length>22||BitConverter.ToUInt32(body,0)!=body.Length-4)throw new InvalidDataException();
    int at=4;list=SortField(body,ref at,16);uint category=SortField(body,ref at,24),order=SortField(body,ref at,32);
    if(at!=body.Length)throw new InvalidDataException();
-   if(CurrentPlayer(s)&&s.Phase=="Town")row=list==0?_store.SortInventory(s.Selected,category,order):list==2?_store.SortPersonalCargo(s.Selected,order):list==46?_store.SortTalismanInventory(s.Selected,order):null;
+   if(CurrentPlayer(s)&&s.Phase=="Town")row=list==0?_store.SortInventory(s.Selected,category,order,out mergedMain):list==2?_store.SortPersonalCargo(s.Selected,order):list==46?_store.SortTalismanInventory(s.Selected,order):null;
   }catch(InvalidDataException){}
   if(row==null){await SendAsync(stream,s,1,20,SortAck(false,list),"sort20-rejected");return;}
   ApplyTicketRow(s,row);
@@ -103,5 +130,10 @@ public sealed partial class GameServer {
   else if(list==2)await SendAsync(stream,s,0,13,Packets.PersonalCargo13(row),"sort-cargo13");
   else await SendAsync(stream,s,0,13,Packets.ItemMain13Town((uint)Math.Max(0,CharStore.GetGold(row)),CharStore.GetInventory(row),CharStore.GetExpansionExtraSlots(row),CharStore.GetUnsealed(row),CharStore.GetDurability(row)),"sort-main13");
   await SendAsync(stream,s,1,20,SortAck(true,list),"sort20");
+  if(mergedMain&&CurrentPlayer(s)&&s.Phase=="Town"&&s.Selected is {} current)
+  {
+   var active=QuestCatalog.EffectiveAccepted(current,s.AcceptedQuests);
+   if(active.Count!=0)await SendAsync(stream,s,0,561,Packets.ActiveQuestList(active,current),"sort-material-quest561");
+  }
  }
 }
