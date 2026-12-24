@@ -25,6 +25,12 @@ public sealed class GmApplication
 		_root = root;
 	}
 
+    // These methods are only invoked by the separate HTTPS capability gate.
+    // They are deliberately not registered in the shared/local GM dispatch.
+    internal JsonElement ReadGiftCampaignManagement()=>_game.ReadGiteeLoginGiftManagement();
+    internal Task<JsonElement> SaveGiftCampaignManagementAsync(GmGiftManagementWire.Change change)
+        =>_game.SaveGiteeLoginGiftManagementAsync(change.Revision,change.Campaign,change.ConfirmActive);
+
 	public Task<object?> Dispatch(string operation, JsonElement payload)
 	{
         if (operation is "fatigue" or "gold" or "cera" or "level" or "quest-dungeons" or

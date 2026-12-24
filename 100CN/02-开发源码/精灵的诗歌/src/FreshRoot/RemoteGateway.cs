@@ -28,6 +28,9 @@ public sealed class RemoteServerConfig
     public string ClientDirectory { get; set; } = "";
     public string NativeBindAddress { get; set; } = "127.0.0.1";
     public bool GmEnabled { get; set; }
+    // Host-only opt-in for recurring gift campaign management. Existing GM
+    // credentials and all other management operations are unchanged.
+    public bool GmGiftCampaignsEnabled { get; set; }
     public bool RegistrationEnabled { get; set; }
     public int GmWebPort { get; set; } = 18081;
     public string GmCredentialPath { get; set; } = "";

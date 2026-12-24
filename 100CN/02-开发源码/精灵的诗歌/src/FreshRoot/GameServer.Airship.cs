@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 
@@ -15,18 +16,48 @@ public sealed partial class CharStore
     internal static bool UsedAirshipItem(CharRow row) =>
         JsonNode.Parse(row.StateJson)?["quest_airship_used"]?.GetValue<bool>() == true;
 
-    internal CharRow BoardAirship(CharRow expected, ushort slot)
+    internal const string AirshipCooldownKey = "airship_used_at_ms";
+    internal const int AirshipCooldownMs = 3000;
+
+    // The original communicator cooldown belongs to the character, not
+    // to a socket. Missing legacy stamps are allowed once; invalid or
+    // future stamps cannot shorten the native 3000 ms interval.
+    internal static bool AirshipCooldownReady(CharRow row, DateTimeOffset now)
+    {
+        try
+        {
+            long stamp=now.ToUnixTimeMilliseconds();
+            if(stamp<=0 || JsonNode.Parse(row.StateJson) is not JsonObject root)return false;
+            if(!root.ContainsKey(AirshipCooldownKey))return true;
+            return root[AirshipCooldownKey] is JsonValue value &&
+                value.TryGetValue<long>(out long last) && last>=0 &&
+                (last==0 || (stamp>=last && stamp-last>=AirshipCooldownMs));
+        }
+        catch(Exception ex) when(ex is JsonException or InvalidOperationException or FormatException)
+        {return false;}
+    }
+
+    internal CharRow BoardAirship(CharRow expected, ushort slot) =>
+        BoardAirshipAt(expected,slot,DateTimeOffset.UtcNow);
+
+    internal CharRow BoardAirshipAt(CharRow expected, ushort slot, DateTimeOffset now)
     {
         var row = FindCharacter(expected.Id);
         if (row == null || row.AccountId != expected.AccountId || row.StateJson != expected.StateJson ||
-            row.Level < 96 || !GetCompletedQuests(row).Contains(12121u)) return null;
+            row.Level < 96 || !GetCompletedQuests(row).Contains(12121u) ||
+            !AirshipCooldownReady(row,now) ||
+            !AllowedBagPosition(row,AirshipItem,slot) || LockedInBag(row,slot)) return null;
         var item = GetInventory(row).Where(i => i.Slot == slot).ToArray();
         if (item.Length != 1 || item[0].ItemId != AirshipItem || item[0].Count != 1) return null;
+
         // 10312154.stk: [unlimited waste], [move to airship]. The item
         // stays in the bag, including after the story is complete.
-        if (!GetAcceptedQuests(row).Contains(BoardAirshipQuest) || UsedAirshipItem(row)) return row;
+        // Store every successful use, independent of optional quest progress.
         var root = JsonNode.Parse(row.StateJson)!.AsObject();
-        root["quest_airship_used"] = true;
+        root[AirshipCooldownKey] = now.ToUnixTimeMilliseconds();
+        if (GetAcceptedQuests(row).Contains(BoardAirshipQuest) &&
+            !GetCompletedQuests(row).Contains(BoardAirshipQuest))
+            root["quest_airship_used"] = true;
         return CommitCharacterState(row, root.ToJsonString());
     }
 }
@@ -40,7 +71,7 @@ public sealed partial class GameServer
         var row = CurrentPlayer(s) && s.Phase == "Town" && LoginChannelType(s) == 22
             && s.SpecialRunKind == 0 && (!BladeSongRestricted(s) || BladeSongRestrictions.TownAllowed(76))
             && (s.AirshipUser != s.Selected.Id || now - s.LastAirshipUse >= TimeSpan.FromSeconds(3))
-            ? _store.BoardAirship(s.Selected, slot) : null;
+            ? _store.BoardAirshipAt(s.Selected, slot, now) : null;
         if (row == null)
         {
             if (actionPacket) await SendTicket507FailAsync(stream, s, slot, action);
@@ -54,7 +85,7 @@ public sealed partial class GameServer
                     ? "请回普通频道的城镇使用。"
                     : BladeSongRestricted(s) && !BladeSongRestrictions.TownAllowed(76)
                     ? "请先完成当前角色的专属区域任务。"
-                    : s.AirshipUser==owner.Id && now-s.LastAirshipUse<TimeSpan.FromSeconds(3)
+                    : !CharStore.AirshipCooldownReady(owner,now) || (s.AirshipUser==owner.Id && now-s.LastAirshipUse<TimeSpan.FromSeconds(3))
                     ? "通讯器使用间隔为 3 秒，请稍后再试。"
                     : "未能登船，请检查通讯器所在的背包格。";
                 await ActivityTextAsync(stream,s,"米娅的通讯器 · "+reason);
