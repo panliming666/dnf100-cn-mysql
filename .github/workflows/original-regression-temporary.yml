@@ -75,6 +75,8 @@ jobs:
         run: dotnet run --project tests/TeleportWireCandidateRegression/TeleportWireCandidateRegression.csproj -c Release
       - name: Native pet sort plan only
         run: dotnet run --project tests/NativePetSortPlanRegression/NativePetSortPlanRegression.csproj -c Release
+      - name: Native Vagabond offhand skill gate
+        run: dotnet run --project tests/NativeOffHandSkillRegression -c Release
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |
