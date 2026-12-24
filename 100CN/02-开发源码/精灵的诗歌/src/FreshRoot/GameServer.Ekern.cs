@@ -112,6 +112,11 @@ public sealed partial class CharStore
 {
     // dungeonincountinfo.etc (3/1, no weekly cap) and dungeoncyclesystem.etc.
     // Spent entries and successful clears are deliberately different.
+    // A saved future day is not a new cycle. The already-paid clear path
+    // still reads its own persisted admission day, never the current clock.
+    private static bool EkernFutureDay(JsonObject root,string day) =>
+        string.CompareOrdinal(root["ekern_day"]?.GetValue<string>(),day)>0;
+
     private static (int Entered, int Cleared, int Trials) EkernUsage(JsonObject root, string day) =>
         root["ekern_day"]?.GetValue<string>() == day
             ? (ReadCount(root,"ekern_entries"), ReadCount(root,"ekern_clears"), ReadCount(root,"ekern_trials"))
@@ -119,13 +124,19 @@ public sealed partial class CharStore
 
     internal static (byte Temple,byte Trial) EkernRemaining(CharRow row,DateTimeOffset now)
     {
-        var (entered,_,trials)=EkernUsage(JsonNode.Parse(row.StateJson)!.AsObject(),DungeonCountsDay(now));
+        var root=JsonNode.Parse(row.StateJson)!.AsObject();
+        string day=DungeonCountsDay(now);
+        if(EkernFutureDay(root,day))return (0,0);
+        var (entered,_,trials)=EkernUsage(root,day);
         return ((byte)Math.Max(0,3-entered),(byte)Math.Max(0,1-trials));
     }
 
     internal static string EkernStatus(CharRow row,DateTimeOffset now)
     {
-        var (entries,clears,trials)=EkernUsage(JsonNode.Parse(row.StateJson)!.AsObject(),DungeonCountsDay(now));
+        var root=JsonNode.Parse(row.StateJson)!.AsObject();
+        string day=DungeonCountsDay(now);
+        if(EkernFutureDay(root,day))return "当前日期早于已记录的入场日期，请在日期恢复后再挑战。";
+        var (entries,clears,trials)=EkernUsage(root,day);
         return trials>0 ? "今日试炼已进场。" :
             clears>=3 ? "今日神殿已通关 3 次，可以进入试炼。" :
             entries>=3 ? $"今日神殿已进 3 次，实际通关 {clears} 次。请在每日重置后再挑战。" :
@@ -143,6 +154,7 @@ public sealed partial class CharStore
 
     private static bool EkernAvailable(JsonObject root, uint dungeon, string day)
     {
+        if(EkernFutureDay(root,day))return false;
         var (entries,clears,trials) = EkernUsage(root,day);
         if (clears > entries || entries > 3 || trials != 0) return false;
         return dungeon == Ekern.Temple ? entries < 3 : dungeon == Ekern.Trial && clears == 3;
