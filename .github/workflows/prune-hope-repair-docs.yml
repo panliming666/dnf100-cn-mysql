@@ -1,0 +1,29 @@
+name: 清理已合入的希望全修与文档分支
+on:
+  push:
+    branches: [ci/original-regression-20261224]
+    paths: [.github/workflows/prune-hope-repair-docs.yml]
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/workflows
+      - run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "6ae6a55c87f004e75f6b17d3e201c93188c9117e"
+          git fetch --depth=3 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = "6ae6a55c87f004e75f6b17d3e201c93188c9117e"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent 3573824789554097af97be3d92e1e6040b3d22e5'
+          git cat-file -p 3573824789554097af97be3d92e1e6040b3d22e5 | grep -Fx 'parent 57862f4aaf28a9579dcdbc8e4f17baa988e5cdff'
+          test "$(git ls-remote origin refs/heads/feature/hope-clock-guard | cut -f1)" = "57862f4aaf28a9579dcdbc8e4f17baa988e5cdff"
+          git cat-file -p 3573824789554097af97be3d92e1e6040b3d22e5 | grep -Fx 'parent 9936174e4568f9a38b3e60e222a45afaf3de68c2'
+          test "$(git ls-remote origin refs/heads/feature/full-repair-plan-mysql | cut -f1)" = "9936174e4568f9a38b3e60e222a45afaf3de68c2"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent 3a8248454749d5534b0241c31fb5010943ab88d9'
+          test "$(git ls-remote origin refs/heads/docs/v5-client-acceptance | cut -f1)" = "3a8248454749d5534b0241c31fb5010943ab88d9"
+          git push --atomic --force-with-lease=refs/heads/feature/hope-clock-guard:57862f4aaf28a9579dcdbc8e4f17baa988e5cdff --force-with-lease=refs/heads/feature/full-repair-plan-mysql:9936174e4568f9a38b3e60e222a45afaf3de68c2 --force-with-lease=refs/heads/docs/v5-client-acceptance:3a8248454749d5534b0241c31fb5010943ab88d9 origin :refs/heads/feature/hope-clock-guard :refs/heads/feature/full-repair-plan-mysql :refs/heads/docs/v5-client-acceptance
+          test -z "$(git ls-remote origin refs/heads/feature/hope-clock-guard refs/heads/feature/full-repair-plan-mysql refs/heads/docs/v5-client-acceptance)"
