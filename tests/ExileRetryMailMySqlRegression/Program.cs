@@ -95,7 +95,7 @@ CharRow Fixture(bool full=true,ushort mode=ExileRun.ModeSolo)
     var disconnected=new GameSession
     {
         Account=row.AccountId,Selected=row,PartyId=1,SpecialRunPartyId=1,
-        SpecialRunKind=7,SpecialRunStartedMembers=1,Exile=new ExileRun(mode,start)
+        SpecialRunKind=7,SpecialRunInitialMembers=1,SpecialRunMembers=1,Exile=new ExileRun(mode,start)
     };
     row=store.QueueWeeklyRetry(disconnected,lost)??throw new InvalidOperationException("actual native disconnect queue rejected");
     Check(Durable(row)==row && Parse(row)[CharStore.WeeklyRetries]!=null &&
