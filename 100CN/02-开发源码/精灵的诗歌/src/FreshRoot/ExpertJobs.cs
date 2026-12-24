@@ -45,8 +45,7 @@ internal static partial class ExpertJobs
     {
         int rarity = EquipmentMetadata.Rarity(item);
         if (rarity is < 0 or > 7 || EquipmentMetadata.WornSlot(item) < 0) return default;
-        int price = EquipmentMetadata.Price(item);
-        if (price <= 0) price = Math.Max(0, EquipmentMetadata.SellPrice(item));
+        int price = RecoveryValue(EquipmentMetadata.SellPrice(item), EquipmentMetadata.Price(item));
         uint product = 3037;
         decimal rate;
         int min = 0, max = 1;
@@ -66,6 +65,13 @@ internal static partial class ExpertJobs
         uint count = (uint)Math.Max(1m, decimal.Floor(price * rate / 150m));
         return (product, count, Random.Shared.Next(min, max + 1));
     }
+    // Gitee bac49e0 uses equipment sale value for the same expert-job
+    // recovery estimate. Our embedded wear-sale catalog uses -1 for missing
+    // data. Keep the old price estimate only when that value is unknown;
+    // a known zero is not missing. Eligibility is checked by the caller.
+    private static int RecoveryValue(int sale, int original) =>
+        sale >= 0 ? sale : Math.Max(0, original);
+
     internal static bool IsFinal(uint quest) => Route(quest)?.Quests[^1] == quest;
     internal static bool IsStart(uint quest) => Route(quest)?.Quests[0] == quest;
 
