@@ -11,6 +11,24 @@ public static partial class Packets {
   }
   using var input=asm.GetManifestResourceStream("FreshRoot.extended-quest-rooms.json")!;
   foreach(var r in JsonSerializer.Deserialize<ExtendedRoom[]>(input)!)map[r.Id]=r;
+  // The generated 3352 story room includes the ordinary door-lock actor,
+  // but omits the elevator's special passive object. The native client
+  // uses placement 0 in the special-object vector, not a new ordinary
+  // monster placement. Retain the existing ordinary actor and its index.
+  if(map.TryGetValue(StoryElevator3352.Map,out var elevator) &&
+     elevator.X==1 && elevator.Y==2 && elevator.Monsters is [var guard] &&
+     guard.SequenceEqual(new long[]{423,1,50,0,0,255}) &&
+     elevator.Enemies.SequenceEqual(new[]{423}))
+  {
+   var indices=elevator.Indexes==null ? new Dictionary<int,uint>() : new Dictionary<int,uint>(elevator.Indexes);
+   indices[StoryElevator3352.FinalActor]=0;
+   map[elevator.Id]=elevator with {
+    Monsters=elevator.Monsters.Append(new long[]{StoryElevator3352.FinalActor,
+      StoryElevator3352.FinalCode,50,0,1,0}).ToArray(),
+    Enemies=elevator.Enemies.Append((int)StoryElevator3352.FinalActor).ToArray(),
+    Indexes=indices
+   };
+  }
   LoadWatcherRooms(map);
   LoadRevelationRooms(map);
   LoadHopeRooms(map);

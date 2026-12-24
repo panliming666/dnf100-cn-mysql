@@ -5144,6 +5144,7 @@ public sealed partial class GameServer
 				_log.Write($"DIAG monster-death-ignored id={s.Selected?.Id} map={s.MapId} actor={sid}");
 				break;
 			}
+            if(await HandleStoryElevator3352RemovalAsync(stream,s,sid,body))break;
             if(s.MiangRun!=null)
             {
                 if(_store.RecordMiangDefeat(s,(ushort)sid) is not {} afterMiangKill)break;
