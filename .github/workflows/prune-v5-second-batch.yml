@@ -1,0 +1,28 @@
+name: 清理已合入的v5第二批分支
+on:
+  push:
+    branches: [ci/original-regression-20261224]
+    paths: [.github/workflows/prune-v5-second-batch.yml]
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/workflows
+      - run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "87f828b781ef18ec43cfa4e59b290b4d7e87e17e"
+          git fetch --depth=2 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = "87f828b781ef18ec43cfa4e59b290b4d7e87e17e"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent 6c877b3aa43d7cf0f85003e10ae05901882c30a9'
+          test "$(git ls-remote origin refs/heads/feature/native-hunt-progress-wire | cut -f1)" = "6c877b3aa43d7cf0f85003e10ae05901882c30a9"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent 6840ad728dae35a7772a7a823abfb518fdbb6fd1'
+          test "$(git ls-remote origin refs/heads/feature/native-pickup-cargo-sync | cut -f1)" = "6840ad728dae35a7772a7a823abfb518fdbb6fd1"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent 893d3d2a4ff70e1398523847989367cd816e4877'
+          test "$(git ls-remote origin refs/heads/feature/native-material-sort-merge | cut -f1)" = "893d3d2a4ff70e1398523847989367cd816e4877"
+          git push --atomic --force-with-lease=refs/heads/feature/native-hunt-progress-wire:6c877b3aa43d7cf0f85003e10ae05901882c30a9 --force-with-lease=refs/heads/feature/native-pickup-cargo-sync:6840ad728dae35a7772a7a823abfb518fdbb6fd1 --force-with-lease=refs/heads/feature/native-material-sort-merge:893d3d2a4ff70e1398523847989367cd816e4877 origin :refs/heads/feature/native-hunt-progress-wire :refs/heads/feature/native-pickup-cargo-sync :refs/heads/feature/native-material-sort-merge
+          test -z "$(git ls-remote origin refs/heads/feature/native-hunt-progress-wire refs/heads/feature/native-pickup-cargo-sync refs/heads/feature/native-material-sort-merge)"
