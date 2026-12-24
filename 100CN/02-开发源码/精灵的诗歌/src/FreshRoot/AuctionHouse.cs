@@ -152,8 +152,8 @@ public sealed partial class GameServer
         public List<AuctionHistory> History { get; set; } = new();
         public List<AuctionMail> Mails { get; set; } = new();
         public Dictionary<string,GmDelivery> GmDeliveries { get; set; } = new();
-        [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-        public GmLoginGiftLedger? LoginGiftLedger { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public JsonElement LoginGiftLedger { get; set; }
         public HashSet<string> StoryCardDeliveries { get; set; } = new();
         public Dictionary<string,string> DevilHelperDeliveries { get; set; } = new();
         public HashSet<string> Level100Deliveries { get; set; } = new();

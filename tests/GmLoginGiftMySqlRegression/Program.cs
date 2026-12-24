@@ -135,10 +135,16 @@ try
     var nativeCap=typeof(CharStore).GetMethod("LoginGiftNativeStackCapacity",stat)!;
     var chunk=typeof(CharStore).GetMethod("GmMailChunk",stat)!;
     long stack=Convert.ToInt64(nativeCap.Invoke(null,[item]));
-    long part=Math.Min(stack,Convert.ToInt64(chunk.Invoke(null,[a,item])));
-    Check(part>0&&part<int.MaxValue-3,"actual eligible material has bounded native stack and mail capacity");
-    long count=part+3;
-    var original=new P.Gift(true,"原始活动邮件","冻结的合成正文",123,[new(item,count)]);
+    long mailChunk=Convert.ToInt64(chunk.Invoke(null,[a,item]));
+    long part=Math.Min(stack,mailChunk);
+    Console.WriteLine($"Fixture ordinary material stack={stack} mailChunk={mailChunk} part={part}");
+    Check(part>0&&part<=int.MaxValue,"actual eligible material has valid native stack and mail capacity");
+    // Some known ordinary templates have int.MaxValue capacity. No legal
+    // single scalar attachment can exceed that bound; in that case exercise
+    // multiple independently supplied small attachments instead.
+    P.Attachment[] nativeItems=part<=int.MaxValue-3?[new(item,part+3)]:[new(item,7),new(item,3)];
+    long count=nativeItems.Sum(x=>x.Count);
+    var original=new P.Gift(true,"原始活动邮件","冻结的合成正文",123,nativeItems);
     var oldGift=new P.Gift(true,"老角色邮件","合成老角色正文",0,[]);
     var draft=new P.Activity(0,"合成赠送",false,start,null,P.Scope.PerAccount,original,oldGift);
     string empty=Fingerprint();
@@ -251,6 +257,89 @@ try
     Check(Mail(gid)["Items"]!.AsArray().Count==0&&Mail(gid)["Gold"]!.GetValue<long>()==50,"native gold-only queued without invented attachments");
     Check(reopened.FindCharacter(foreign.Id)!.StateJson==foreign.StateJson&&reopened.FindCharacter(a.Id)!.StateJson==roleBefore&&
         !File.Exists(Path.Combine(output,"state","store.json")),"unrelated account and player assets unchanged; database only");
+    // Gift-specific world guard must detect other-process world mutation
+    // even when the mailbox document revision is completely unchanged.
+    long DocRevision()
+    {
+        using var sql=new MySqlConnection(connection);sql.Open();
+        using var cmd=new MySqlCommand("SELECT revision FROM cn100_documents WHERE document_key='auction-mailbox'",sql);
+        return Convert.ToInt64(cmd.ExecuteScalar());
+    }
+    async Task<long> ActivateOn(GameServer g,string name)
+    {
+        var template=new P.Activity(0,name,false,start,null,P.Scope.PerCharacter,new(true,"守卫","合成文字",0,[]),oldGift);
+        var view=await Save(g,template);
+        long n=view.GetProperty("Campaigns").EnumerateArray().Max(c=>c.GetProperty("Id").GetInt64());
+        await Save(g,template with{Id=n,Enabled=true},true);return n;
+    }
+    long guardId=await ActivateOn(renewed,"世界版本守卫");
+    var worldStaleStore=Open();var worldStale=NewGame(worldStaleStore);
+    var worldStaleSession=Session(worldStale,worldStaleStore,worldStaleStore.FindCharacter(a.Id)!);
+    Check(Status(await Reserve(worldStale,worldStaleSession,999999))=="Disabled","independent world-stale writer warmed prior mailbox CAS");
+    long unchangedDoc=DocRevision(),priorWorld=Revision();
+    var changer=Open();Check(changer.SetGold(foreign.AccountId,foreign.Id,55)!=null&&Revision()>priorWorld&&DocRevision()==unchangedDoc,
+        "another live store changed only authoritative world revision");
+    string afterWorldChange=Fingerprint();
+    Check(await Reject(()=>Reserve(worldStale,worldStaleSession,guardId))&&Fingerprint()==afterWorldChange,
+        "old world snapshot rejected even with unchanged mailbox revision");
+    var freshWorldStore=Open();var freshWorldGame=NewGame(freshWorldStore);var freshWorldSession=Session(freshWorldGame,freshWorldStore,freshWorldStore.FindCharacter(a.Id)!);
+    Check(Status(await Reserve(freshWorldGame,freshWorldSession,guardId))=="Pending","fresh authoritative roster can reserve original campaign");
+    unchangedDoc=DocRevision();priorWorld=Revision();
+    var anotherChanger=Open();Check(anotherChanger.SetGold(foreign.AccountId,foreign.Id,66)!=null&&Revision()>priorWorld&&DocRevision()==unchangedDoc,
+        "independent world update after reservation leaves business document revision unchanged");
+    string staleCommit=Fingerprint();
+    Check(await Reject(()=>Deliver(freshWorldGame,freshWorldSession,guardId))&&Fingerprint()==staleCommit&&
+        Receipts(freshWorldGame).Any(r=>r.GetProperty("Receipt").GetProperty("Key").GetProperty("CampaignId").GetInt64()==guardId&&
+        r.GetProperty("Receipt").GetProperty("State").GetInt32()==(int)P.ReceiptState.Pending),
+        "old world cannot commit pending mail; durable reservation remains untouched");
+    var freshCommitStore=Open();var freshCommitGame=NewGame(freshCommitStore);var freshCommitSession=Session(freshCommitGame,freshCommitStore,freshCommitStore.FindCharacter(a.Id)!);
+    Check(Status(await Deliver(freshCommitGame,freshCommitSession,guardId))=="Delivered","fresh world retries same pending grant exactly once");
+
+    // Guard mail ID reuse even after all original letters were archived.
+    long collisionId=await ActivateOn(freshCommitGame,"历史邮件编号守卫");
+    Check(Status(await Reserve(freshCommitGame,freshCommitSession,collisionId))=="Pending","new campaign has valid pending plan before simulated stale id");
+    void RewriteMailbox(string sqlText,params (string Name,object Value)[] parameters)
+    {
+        using var sql=new MySqlConnection(connection);sql.Open();using var cmd=new MySqlCommand(sqlText,sql);
+        foreach(var (name,value) in parameters)cmd.Parameters.AddWithValue(name,value);
+        if(cmd.ExecuteNonQuery()!=1)throw new InvalidOperationException("Synthetic mailbox fixture rejected.");
+    }
+    RewriteMailbox("UPDATE cn100_documents SET payload=JSON_SET(payload,'$.Mails',JSON_ARRAY(),'$.NextId',@id),revision=revision+1 WHERE document_key='auction-mailbox'",("@id",mailId));
+    var collidedStore=Open();var collidedGame=NewGame(collidedStore);var collidedSession=Session(collidedGame,collidedStore,collidedStore.FindCharacter(a.Id)!);
+    string collided=Fingerprint();
+    Check(MailCount()==0&&await Reject(()=>Deliver(collidedGame,collidedSession,collisionId))&&Fingerprint()==collided,
+        "archived delivered receipt ID blocks reused NextId despite empty live mailbox");
+    RewriteMailbox("UPDATE cn100_documents SET payload=JSON_SET(payload,'$.NextId',1000000),revision=revision+1 WHERE document_key='auction-mailbox'");
+    var cleanStore=Open();var cleanGame=NewGame(cleanStore);var cleanSession=Session(cleanGame,cleanStore,cleanStore.FindCharacter(a.Id)!);
+    Check(Status(await Deliver(cleanGame,cleanSession,collisionId))=="Delivered","valid unique mail id completes same frozen reservation");
+
+    // A corrupt optional gift field must not break the ordinary mailbox nor
+    // be silently replaced or erased by an unrelated existing mail action.
+    RewriteMailbox("UPDATE cn100_documents SET payload=JSON_SET(payload,'$.LoginGiftLedger',CAST(@opaque AS JSON)),revision=revision+1 WHERE document_key='auction-mailbox'",
+        ("@opaque","[{\"future\":\"保留\"}]"));
+    var malformedStore=Open();var malformedGame=NewGame(malformedStore);
+    string opaque=Mailbox()!["LoginGiftLedger"]!.ToJsonString(),malformed=Fingerprint();
+    _=await malformedGame.GmListInboxAsync(a.Id);
+    Check(Fingerprint()==malformed&&MailCount()==1,"ordinary inbox can read with unknown opaque gift ledger");
+    bool badRead=false;
+    try{_=Read(malformedGame);}catch(TargetInvocationException ex)when(ex.InnerException is InvalidDataException){badRead=true;}
+    Check(badRead&&await Reject(()=>Save(malformedGame,draft,revision:0))&&Fingerprint()==malformed,
+        "gift read and write reject present malformed opaque ledger rather than replacing it");
+    var ordinary=typeof(GameServer).GetMethod("GmSendMailBatchAsync",instance)!;
+    var oldIds=await (Task<ulong[]>)ordinary.Invoke(malformedGame,[a.Id,a.AccountId,item,1L,0L,"普通合成信","已有普通邮件原路"])!;
+    Check(oldIds.Length==1&&MailCount()==2&&Mailbox()!["LoginGiftLedger"]!.ToJsonString()==opaque,
+        "ordinary existing GM mail writes successfully and preserves opaque malformed gift value");
+    RewriteMailbox("UPDATE cn100_documents SET payload=JSON_SET(payload,'$.LoginGiftLedger',CAST('null' AS JSON)),revision=revision+1 WHERE document_key='auction-mailbox'");
+    var nullStore=Open();var nullGame=NewGame(nullStore);string nullBefore=Fingerprint();
+    _=await nullGame.GmListInboxAsync(a.Id);
+    Check(Mailbox()!.ContainsKey("LoginGiftLedger")&&Mailbox()!["LoginGiftLedger"]==null&&Fingerprint()==nullBefore,
+        "explicit JSON null is preserved and ordinary inbox still works");
+    bool nullRead=false;try{_=Read(nullGame);}catch(TargetInvocationException ex)when(ex.InnerException is InvalidDataException){nullRead=true;}
+    Check(nullRead&&await Reject(()=>Save(nullGame,draft,revision:0))&&Fingerprint()==nullBefore,
+        "explicit null gift state never becomes empty on an explicit save");
+    var oldNullIds=await (Task<ulong[]>)ordinary.Invoke(nullGame,[a.Id,a.AccountId,item,1L,0L,"旧流程合成信","已有普通邮件原路"])!;
+    Check(oldNullIds.Length==1&&Mailbox()!.ContainsKey("LoginGiftLedger")&&Mailbox()!["LoginGiftLedger"]==null,
+        "ordinary existing write preserves present null rather than erasing it");
     Console.WriteLine($"GM_LOGIN_GIFT_MYSQL_REGRESSION_PASS {checks} assertions");
 }
 finally

@@ -71,6 +71,10 @@ jobs:
         run: dotnet run --project tests/GmLoginGiftPlanRegression/GmLoginGiftPlanRegression.csproj -c Release
       - name: Native quest weapon skill gate
         run: dotnet run --project tests/NativeWeaponSkillRegression/NativeWeaponSkillRegression.csproj -c Release
+      - name: Gitee teleport offline wire candidate
+        run: dotnet run --project tests/TeleportWireCandidateRegression/TeleportWireCandidateRegression.csproj -c Release
+      - name: Native pet sort plan only
+        run: dotnet run --project tests/NativePetSortPlanRegression/NativePetSortPlanRegression.csproj -c Release
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |
