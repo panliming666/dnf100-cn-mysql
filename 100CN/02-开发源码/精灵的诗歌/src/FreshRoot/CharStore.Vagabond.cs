@@ -15,8 +15,13 @@ public sealed partial class CharStore
     });
 
     internal static bool FitsOffHand(CharRow row, long item)
-        => row.Job == 11 && (GetGrowType(row) & 15) == 4
-           && VagabondLightsabers.Value.Contains(item);
+    {
+        if (row.Job != 11 || (GetGrowType(row) & 15) != 4 ||
+            !VagabondLightsabers.Value.Contains(item)) return false;
+        var skills = GetSkills(row);
+        return skills.TryGetValue(251, out var offHandSkill) && offHandSkill.Level > 0 &&
+               skills.TryGetValue(95, out var lightSwordSkill) && lightSwordSkill.Level > 0;
+    }
 
     public static bool CanUseOffHand(CharRow row, long item)
         => FitsOffHand(row,item) && EquipmentMetadata.Level(item) <= row.Level;
