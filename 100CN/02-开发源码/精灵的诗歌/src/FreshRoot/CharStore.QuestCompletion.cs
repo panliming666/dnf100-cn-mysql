@@ -30,6 +30,7 @@ public sealed partial class CharStore
         if (id is >=6400 and <=6403)
             return row is { Level: >=95 } && GetAcceptedQuests(row).Contains(id) &&
                 QuestCatalog.RequirementsMet(row,id) && DazzlementCN.Read(row).Tasks.Contains(id) ? 0u : 1u;
+        if (FactionQuests.Question(id)) return FactionQuests.QuestionReady(row,id)?0u:1u;
         if (SiroccoTrials.Handles(id)) return SiroccoTrials.Remaining(row,id);
         if (TitleBook.Handles(id)) return TitleBook.Remaining(row, id);
         if (id is 10024 or 10026) return EpicProductionCN.Remaining(row,id);
@@ -130,6 +131,7 @@ public sealed partial class CharStore
             || (!active.Contains(id) && !(mapStep && active.Contains(EpicQuests.ParentOf(id)))))
             return null;
 
+        if (FactionQuests.Question(id) && (!handIn || !FactionQuests.QuestionReady(row,id)))return null;
         if ((QuestCatalog.NorthmyreChoice(id) || TitleBook.Handles(id) || id is 6170 or 6229 or 6239) &&
             !QuestCatalog.RequirementsMet(row,id)) return null;
         if (id is 2941 or 2942 && (row.Level<90 || !QuestCatalog.RequirementsMet(row,id)))
