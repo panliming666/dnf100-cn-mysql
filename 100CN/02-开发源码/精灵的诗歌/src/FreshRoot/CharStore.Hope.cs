@@ -13,15 +13,21 @@ public sealed partial class CharStore
     private const string HopeStamp="hope_admission";
     internal static bool HopeUnlocked(CharRow? row)=>row is {Level:>=95} && GetCompletedQuests(row).Contains(6170u);
 
-    private static (int Daily,int Weekly) HopeUsage(JsonObject root,DateTimeOffset now)
+    private static bool TryHopeUsage(JsonObject root,DateTimeOffset now,out (int Daily,int Weekly) usage)
     {
-        int daily=root["hope_day"]?.GetValue<string>()==DungeonCountsDay(now)?ReadCount(root,"hope_daily"):0;
-        int week=root["hope_week"]?.GetValue<string>()==DungeonCountsWeek(now)?ReadCount(root,"hope_weekly"):0;
-        return (daily,week);
+        int day=string.CompareOrdinal(root["hope_day"]?.GetValue<string>(),DungeonCountsDay(now));
+        int week=string.CompareOrdinal(root["hope_week"]?.GetValue<string>(),DungeonCountsWeek(now));
+        // Only an older anchor opens a new period. A future anchor means the
+        // clock moved backwards; retain its real counts and refuse mutations.
+        usage=(day>=0?ReadCount(root,"hope_daily"):0,week>=0?ReadCount(root,"hope_weekly"):0);
+        return day<=0 && week<=0;
     }
 
-    internal static (int Daily,int Weekly) HopeSpent(CharRow row,DateTimeOffset now) =>
-        HopeUsage(JsonNode.Parse(row.StateJson)!.AsObject(),now);
+    internal static (int Daily,int Weekly) HopeSpent(CharRow row,DateTimeOffset now)
+    {
+        TryHopeUsage(JsonNode.Parse(row.StateJson)!.AsObject(),now,out var used);
+        return used;
+    }
 
     private static void WriteHopeUsage(JsonObject root,int daily,int weekly,DateTimeOffset now)
     {
@@ -33,9 +39,9 @@ public sealed partial class CharStore
 
     internal static byte[] HopeEntryCounts(CharRow row,DateTimeOffset now)
     {
-        var used=HopeSpent(row,now);
         var packet=new byte[6];
         BitConverter.GetBytes(HopeDungeon).CopyTo(packet,0);
+        if(!TryHopeUsage(JsonNode.Parse(row.StateJson)!.AsObject(),now,out var used))return packet;
         var remaining=HopeEntryPolicy.Remaining(used.Daily,used.Weekly,GmPanelRates.UnlimitedEntries);
         packet[4]=remaining.Daily;
         packet[5]=remaining.Weekly;
@@ -52,7 +58,7 @@ public sealed partial class CharStore
     {
         if(!HopeUnlocked(row) || ticket==Guid.Empty || maze is <0 or >4) return null;
         var root=JsonNode.Parse(NormalizeFatigueState(row.StateJson,now))!.AsObject();
-        var used=HopeUsage(root,now);
+        if(!TryHopeUsage(root,now,out var used))return null;
         bool unlimited=GmPanelRates.UnlimitedEntries;
         if(root.ContainsKey(HopeQueue) || root[HopeStamp]?.GetValue<string>()==ticket.ToString("N") ||
             !HopeEntryPolicy.TryEnter(used.Daily,used.Weekly,ReadCount(root,"fatigue"),
@@ -104,12 +110,18 @@ public sealed partial class CharStore
 
     internal CharRow? RestoreHope(CharRow row,ushort slot,long item,DateTimeOffset now)
     {
+        var state=PlanHopeRestore(row,slot,item,now);
+        return state==null?null:CommitCharacterState(row,state);
+    }
+
+    internal static string? PlanHopeRestore(CharRow row,ushort slot,long item,DateTimeOffset now)
+    {
         if((item!=10307551 && !HopeUseTicket(item)) || !AllowedBagPosition(row,item,slot) ||
             row.Level<(item==10307551?1:95))return null;
         var root=PrepareBagRemoval(row,[(0u,slot,item,1L)],out var remaining);
         if(root==null)return null;
-        var used=HopeUsage(root,now);
-        if(used.Daily is <=0 or >HopeDailyLimit || used.Weekly is <=0 or >HopeWeekLimit)return null;
+        if(!TryHopeUsage(root,now,out var used) ||
+            used.Daily is <=0 or >HopeDailyLimit || used.Weekly is <=0 or >HopeWeekLimit)return null;
         if(HopeUseTicket(item))
         {
             // Only the five [total usable count] 2 scripts carry a
@@ -123,6 +135,6 @@ public sealed partial class CharStore
         WriteHopeUsage(root,used.Daily-1,used.Weekly-1,now);
         var state=WithInventory(root.ToJsonString(),remaining);
         return GetInventory(row with {StateJson=state}).OrderBy(v=>v.Slot).SequenceEqual(remaining.OrderBy(v=>v.Slot))
-            ? CommitCharacterState(row,state) : null;
+            ? state : null;
     }
 }
