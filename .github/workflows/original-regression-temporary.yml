@@ -17,6 +17,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             100CN/02-开发源码/精灵的诗歌/src/FreshRoot
+            100CN/构建支持/离线包
             tests
           sparse-checkout-cone-mode: true
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
