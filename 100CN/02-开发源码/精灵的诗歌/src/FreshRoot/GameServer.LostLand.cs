@@ -23,7 +23,10 @@ public sealed partial class GameServer
             !s.AcceptedQuests.Contains(quest) || !QuestCatalog.RequirementsMet(row,quest)) return false;
         if(handIn && s.Phase=="Town") return true;
         if(quest==13601) return AtJoann(s);
-        return quest==13609 && NpcQuests.Destination(quest)==1052 && s.MapId==LostLandCN.Doctor &&
+        // Joann admits level-25 roles to the island, but the doctor's
+        // own native encounter is level 45. Preserve an already earned
+        // dialogue's existing C34 hand-in path after a level edit.
+        return quest==13609 && (handIn || row.Level>=45) && NpcQuests.Destination(quest)==1052 && s.MapId==LostLandCN.Doctor &&
             s.Land is {} land && land.Playing(s) && CharStore.HasLandEntry(row,land);
     }
 

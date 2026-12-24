@@ -105,6 +105,8 @@ jobs:
         run: dotnet build tests/NativeLostLandCollectionEligibilityMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
       - name: Native skill master cascade pure regression
         run: dotnet run --project tests/NativeSkillMasterCascadeRegression -c Release
+      - name: Build native lost land doctor integration
+        run: dotnet build tests/NativeLostLandDoctorMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |
