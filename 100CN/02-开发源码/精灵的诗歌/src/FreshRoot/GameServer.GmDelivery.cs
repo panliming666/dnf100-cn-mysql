@@ -16,6 +16,33 @@ public sealed partial class GameServer
         total=d.Recipients.Length,delivered=d.Sent.Count,targets=d.Recipients.Where(x=>filter==null||x.Id==filter)
             .Select(x=>new{characterId=x.Id,name=x.Name,mailId=d.Sent.GetValueOrDefault(x.Id).ToString()}).ToArray()};
 
+    private static CharRow CurrentDeliveryRecipient(GmRecipient recipient,Func<int,CharRow?> find)
+    {
+        if(find(recipient.Id) is not {} current || current.AccountId!=recipient.Account ||
+            current.Name!=recipient.Name || CharStore.GetCreated(current)!=recipient.Created)
+            throw new InvalidDataException("收件人资料已变化，请刷新并核对发放记录。");
+        return current;
+    }
+
+    private static void ValidateDeliveryQuantity(GmDelivery plan,CharRow recipient)
+    {
+        long limit=CharStore.EditableGear(plan.Item)?1:CharStore.GmMailChunk(recipient,plan.Item);
+        if(plan.Count<1 || plan.Count>limit)
+            throw new InvalidDataException($"该物品单封邮件最多发放 {limit} 件，请减少数量或分批发放。");
+    }
+
+    // 已完成收件人的重放只回执，不以新限制否定已提交事实。
+    // 其余待发项先全部检查，任何无效内容都不能启动本次投递。
+    private static GmRecipient[] PreflightDelivery(GmDelivery plan,int? only,Func<int,CharRow?> find)
+    {
+        if((only.HasValue&&plan.Sent.ContainsKey(only.Value)) ||
+            plan.Recipients.All(r=>plan.Sent.ContainsKey(r.Id)))return [];
+        var pending=plan.Recipients.Where(r=>!plan.Sent.ContainsKey(r.Id)).ToArray();
+        foreach(var recipient in pending)
+            ValidateDeliveryQuantity(plan,CurrentDeliveryRecipient(recipient,find));
+        return pending.Where(r=>only==null||r.Id==only).ToArray();
+    }
+
     // 批次、每个收件人和实际邮件在同一份邮箱文件中提交。删除、提取邮件后仍能补查。
     internal async Task<object> DeliveryAsync(string op,CharRow owner,JsonElement args)
     {
@@ -52,6 +79,7 @@ public sealed partial class GameServer
                         throw new InvalidDataException("批次内容不符，不会重复发送。");
                     return DeliveryView(plan);
                 }
+                _=PreflightDelivery(draft,null,_store.FindCharacter);
                 st.GmDeliveries.Add(batch,draft);
                 if(!SaveAuctionState(st)){st.GmDeliveries.Remove(batch);throw new IOException("未保存发放清单。");}
                 return DeliveryView(draft);
@@ -68,11 +96,10 @@ public sealed partial class GameServer
             if(op!="full-mail")throw new InvalidDataException("未知发放操作。");
             int? only=args.TryGetProperty("target",out var target)?target.GetInt32():null;
             if(only!=null&&!plan.Recipients.Any(r=>r.Id==only))throw new InvalidDataException("没有该收件人。");
-            foreach(var recipient in plan.Recipients)
+            foreach(var recipient in PreflightDelivery(plan,only,_store.FindCharacter))
             {
-                if(plan.Sent.ContainsKey(recipient.Id)||(only!=null&&recipient.Id!=only))continue;
-                if(_store.FindCharacter(recipient.Id) is not {} current||current.AccountId!=recipient.Account||
-                    current.Name!=recipient.Name||CharStore.GetCreated(current)!=recipient.Created)continue;
+                // 预检之后仍重查实际收件角色；此前已提交的回执不回滚。
+                ValidateDeliveryQuantity(plan,CurrentDeliveryRecipient(recipient,_store.FindCharacter));
                 ulong next=st.NextId;
                 var mail=QueueAuctionMail(st,recipient.Id,recipient.Account,"GM",plan.Title,$"GM 发放 #{plan.Item} × {plan.Count}。",plan.Gold,0,[(plan.Item,plan.Count)]);
                 if(plan.Attribute!=0||plan.Level!=0)mail.Items[0].GmGear=new(plan.Item,plan.Attribute,Upgrade:plan.Level);
