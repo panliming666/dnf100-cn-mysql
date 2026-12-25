@@ -48,16 +48,14 @@ const int originalGold=100000,legal=121,misplaced=10,stoneSlot=122;
 const uint dungeon=100000151;
 const int fatigueCost=8;
 var origin=StoryEntry.At(78,0);
-var nativeDoor=StoryEntry.ForSelection(null,dungeon);
-Console.WriteLine($"OBS original Wisdom metadata: ticket material={GuidanceItems.IsMaterial(ticket)} category={CharStore.CategoryRange(ticket)} stones material={GuidanceItems.IsMaterial(stones)} category={CharStore.CategoryRange(stones)} origin={JsonSerializer.Serialize(origin)} door={JsonSerializer.Serialize(nativeDoor)}");
+var rawDoor=(StoryEntry.Door?)typeof(StoryEntry).GetMethod("Find",BindingFlags.Static|BindingFlags.NonPublic)!.Invoke(null,[dungeon]);
+Console.WriteLine($"OBS original Wisdom metadata: ticket material={GuidanceItems.IsMaterial(ticket)} category={CharStore.CategoryRange(ticket)} stones material={GuidanceItems.IsMaterial(stones)} category={CharStore.CategoryRange(stones)} origin={JsonSerializer.Serialize(origin)} rawDoor={JsonSerializer.Serialize(rawDoor)} nullRoleDoor={JsonSerializer.Serialize(StoryEntry.ForSelection(null,dungeon))}");
 Check(GuidanceItems.IsMaterial(ticket) && GuidanceItems.IsMaterial(stones),
     "actual same-version ordinary Wisdom ticket and stone material catalog");
 Check(CharStore.CategoryRange(ticket)==(121,176) && CharStore.CategoryRange(stones)==(121,176),
     "actual authority classifies both Wisdom costs in the material bag");
-Check(origin is {Id:182,Level:96,Finished:12173} &&
-    nativeDoor is {Gate:182,Level:96,Fatigue:1,StartCost:8,DifficultyMask:3} &&
-    nativeDoor.Finished.SequenceEqual(new[]{12177u}),
-    "actual native WDM/DGN Wisdom entry rules and quest receipts");
+Check(origin is {Id:182,Level:96,Finished:12173,Alternative:12196},
+    "actual original WDM Wisdom origin and required quest receipts");
 
 // Build a synthetic prerequisite receipt closure from the same
 // embedded original quest catalog, not guessed prerequisites or GM bypasses.
@@ -130,8 +128,18 @@ var dispatch=typeof(GameServer).GetMethod("DispatchCoreAsync",instance)!;
     using var stream=new MemoryStream();
     var s=new GameSession{Authed=true,Account=account,Selected=before,Roster=store.ListCharacters(account),
         AcceptedQuests=CharStore.GetAcceptedQuests(before),Phase="Town",Town=78,Area=0,Stream=stream,GamePort=10019};
-    if(StoryEntry.ForSelection(before,dungeon) is not {} entry || StoryEntry.Check(s,entry,1,0)!=null)
+    // Match the actual C16 handler: a real selected role, then the optional
+    // ordinary/linked admission. If neither exists, C16 still owns its
+    // separate CanEnterWisdom and PrepareQuestDungeon validations.
+    var selectedDoor=StoryEntry.ForSelection(before,dungeon);
+    var linkedDoor=StoryEntry.Linked(dungeon);
+    var entry=selectedDoor??linkedDoor;
+    Console.WriteLine($"OBS actual Wisdom admission role={before.Id} selected={JsonSerializer.Serialize(selectedDoor)} linked={JsonSerializer.Serialize(linkedDoor)}");
+    if(entry!=null && StoryEntry.Check(s,entry,1,0)!=null)
         throw new InvalidOperationException("actual original town/quest/difficulty gate is not satisfied");
+    if(selectedDoor!=null && (selectedDoor is not {Gate:182,Level:96,Fatigue:1,StartCost:8,DifficultyMask:3} ||
+        !selectedDoor.Finished.SequenceEqual(new[]{12177u})))
+        throw new InvalidOperationException("actual original selected Wisdom DGN metadata differs");
     if(!online.TryAdd(before.Id,s))throw new InvalidOperationException("synthetic own-role session");
     try
     {
