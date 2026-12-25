@@ -329,6 +329,7 @@ for(int i=0;i<storyMaps.Length;i++)
         var before=Durable()!;
         var result=Send(39,death);storyKills++;storyClearNotices+=Count(result,31);
         var after=Durable()!;
+        Console.WriteLine($"OBS story C39 map={map} actor={actor} level={before.Level}->{after.Level} XP={CharStore.GetExp(before)}->{CharStore.GetExp(after)} fatigue={CharStore.GetFatigue(before)}->{CharStore.GetFatigue(after)} gold={CharStore.GetGold(before)}->{CharStore.GetGold(after)} N31={Count(result,31)}");
         Check(Has(result,38)&&player.KilledByMap.TryGetValue(map,out var dead)&&dead.Contains((uint)actor)&&
             player.Selected==after&&CharStore.GetExp(after)>=CharStore.GetExp(before)&&Count(result,31)==(last?1:0),
             "actual enemy report persists original story progress "+map+"/"+actor);
@@ -350,11 +351,16 @@ for(int i=0;i<storyMaps.Length;i++)
         "native C45 adjacent original story route and first-load N29 "+storyMaps[i+1]);
 }
 var bossCleared=Durable()!;
-Check(storyKills==28&&storyClearNotices==1&&player.SettlementStarted&&player.Op31Sent&&
-    CharStore.QuestRemaining(bossCleared,quest)==0&&!CharStore.GetCompletedQuests(bossCleared).Contains(quest),
+Console.WriteLine($"OBS terminal kills={storyKills} N31={storyClearNotices} started={player.SettlementStarted} published={player.SettlementPublished} tutorialFlag={player.Op31Sent} remaining={CharStore.QuestRemaining(bossCleared,quest)} rawReady={CharStore.WisdomReady(bossCleared,quest)} XP={CharStore.GetExp(bossCleared)} level={bossCleared.Level}");
+    // Ordinary C39 gates N31 on SettlementStarted. Op31Sent is the tutorial flag.
+Check(storyKills==28&&storyClearNotices==1&&player.SettlementStarted&&!player.SettlementPublished&&
+    CharStore.QuestRemaining(bossCleared,quest)==0&&CharStore.WisdomReady(bossCleared,quest)&&
+    !CharStore.GetCompletedQuests(bossCleared).Contains(quest),
     "terminal native boss produces exactly one N31 and a durable ready objective, not hand-in");
 var settledStory=Send(46,new byte[16]);
 var afterSettlement=Durable()!;
+Console.WriteLine("OBS C46 before="+JsonSerializer.Serialize(Projection(bossCleared))+
+    " after="+JsonSerializer.Serialize(Projection(afterSettlement))+" raw_after="+RawRole());
 Check(player.SettlementPublished&&Has(settledStory,34)&&Has(settledStory,35)&&!Reply(settledStory,46)&&
     CharStore.GetExp(afterSettlement)>=CharStore.GetExp(bossCleared)&&CharStore.QuestRemaining(afterSettlement,quest)==0,
     "actual native ordinary story C46 publishes one result and persists progress");
@@ -371,6 +377,23 @@ Check(reward.HasValue&&reward.Value.Items.OrderBy(x=>x.Item).SequenceEqual(fixed
     "current native job9 exact seven fixed quest3145 items, no selection needed");
 var handIn=Quest(34,quest);
 var completedStory=Durable()!;
+Console.WriteLine("OBS C34 3145 before="+JsonSerializer.Serialize(Projection(beforeHandIn))+
+    " after="+JsonSerializer.Serialize(Projection(completedStory))+" raw_after="+RawRole());
+var capMethod=typeof(CharStore).GetMethod("StackCapacity",BindingFlags.Static|BindingFlags.NonPublic|BindingFlags.Public)!;
+foreach(long item in fixedRewards)
+{
+    var cat=CharStore.CategoryRange(item);
+    var range=CharStore.BagRange(completedStory,item);
+    int cap=Convert.ToInt32(capMethod.Invoke(null,[item]));
+    var rows=CharStore.GetInventory(completedStory).Where(i=>i.ItemId==item)
+        .Select(i=>new {i.Slot,i.Count,locked=CharStore.LockedInBag(completedStory,i.Slot),
+            recordedDurability=CharStore.GetDurability(completedStory).TryGetValue(i.Slot,out int d)?(int?)d:null,
+            projectedDurability=CharStore.GetDurabilityFor(completedStory,checked((int)item),i.Slot)}).ToArray();
+    Console.WriteLine("OBS C34 item="+JsonSerializer.Serialize(new{item,catStart=cat.Start,catEnd=cat.End,
+        bagStart=range.Start,bagEnd=range.End,currentCapacity=cap,separate=CharStore.SeparateCopies(item),
+        wornSlot=EquipmentMetadata.WornSlot(item),rarity=EquipmentMetadata.Rarity(item),
+        requiredLevel=EquipmentMetadata.Level(item),maxDurability=RepairCatalog.MaxDurability(checked((int)item)),rows}));
+}
 Check(Reply(handIn,34)&&CharStore.GetCompletedQuests(completedStory).Contains(quest)&&
     !CharStore.GetAcceptedQuests(completedStory).Contains(quest)&&
     fixedRewards.All(item=>ItemCount(completedStory,item)==ItemCount(beforeHandIn,item)+1)&&
@@ -406,6 +429,8 @@ var npcReward=QuestRewards.Resolve(afterNpc,nextQuest,ushort.MaxValue);
 Check(npcReward.HasValue,"current native quest4873 reward resolves without invented item selection");
 var finishNext=Quest(34,nextQuest);
 var finishedRole=Durable()!;
+Console.WriteLine("OBS C34 4873 before="+JsonSerializer.Serialize(Projection(afterNpc))+
+    " after="+JsonSerializer.Serialize(Projection(finishedRole))+" raw_after="+RawRole());
 Check(Reply(finishNext,34)&&CharStore.GetCompletedQuests(finishedRole).Contains(nextQuest)&&
     !CharStore.GetAcceptedQuests(finishedRole).Contains(nextQuest)&&
     CharStore.GetExp(finishedRole)>=CharStore.GetExp(afterNpc)&&
