@@ -209,8 +209,11 @@ for(int i=0;i<storyMaps.Length;i++)
         Packets.RoomMonsterCount(storyMaps[i])==storyActors[i].Length,
         "runtime native enemy set "+storyMaps[i]);
 }
-Check(Packets.BaseRoomMonsters(storyMaps[^1]).Any(a=>a.Item1==429&&a.Item2==107000903&&a.Item3==5),
-    "runtime native boss actor429 code107000903 Lv5");
+// extended-quest-rooms.json overrides the compressed epic room for 76126.
+var bossActors=Packets.BaseRoomMonsters(storyMaps[^1]);
+Check(bossActors.Any(a=>a.Item1==429&&a.Item2==107000903&&a.Item3==3&&a.Item4==3)&&
+    bossActors.Any(a=>a.Item1==430&&a.Item2==107000906&&a.Item3==3)&&Packets.IsExtendedFriend(storyMaps[^1],430),
+    "runtime native boss actor429 code107000903 Lv3 and excluded friendly actor430");
 var tutorialHandoff=Durable()!;
 Check(tutorialHandoff.Level==2&&CharStore.GetExp(tutorialHandoff)==1248&&
     CharStore.GetGold(tutorialHandoff)==0&&CharStore.GetInventory(tutorialHandoff).Count==0&&
@@ -236,8 +239,9 @@ long WorldRevision()
 }
 // The original C36 reports coordinates and area. This is a server-only
 // synthetic area transition, not an assertion about physical map portals.
-ushort observedX=checked((ushort)player.X),observedY=checked((ushort)player.Y);
-byte observedDir=player.Dir;
+// The C42 assertion above verified the actual tutorial return position.
+ushort observedX=checked((ushort)route.Position[0]),observedY=checked((ushort)route.Position[1]);
+byte observedDir=5;
 List<Frame> Area(byte area)
 {
     var body=new byte[10];BitConverter.GetBytes(38u).CopyTo(body,0);body[4]=area;
