@@ -1,0 +1,24 @@
+name: 清理已合入觉醒原数值回归分支
+on:
+  push:
+    branches: [ci/original-regression-20261224]
+    paths: [.github/workflows/prune-awakening-discount-verified.yml]
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/workflows
+      - run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "a29b631825533e27b6495ec992b448a65ca19fa2"
+          git fetch --depth=2 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = "a29b631825533e27b6495ec992b448a65ca19fa2"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent 16e172f60584aeb95b99dda16b2e36fc8458d6d6'
+          test "$(git ls-remote origin refs/heads/feature/test-native-awakening-discount-table-read | cut -f1)" = "16e172f60584aeb95b99dda16b2e36fc8458d6d6"
+          git push --atomic --force-with-lease=refs/heads/feature/test-native-awakening-discount-table-read:16e172f60584aeb95b99dda16b2e36fc8458d6d6 origin :refs/heads/feature/test-native-awakening-discount-table-read
+          test -z "$(git ls-remote origin refs/heads/feature/test-native-awakening-discount-table-read)"
