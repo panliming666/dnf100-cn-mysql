@@ -154,6 +154,8 @@ jobs:
         run: dotnet run --project tests/NativeBasicMoodProjectionRegression -c Release
       - name: Original extractor catalog read-only regression
         run: dotnet run --project tests/NativeExtractorCatalogReadRegression -c Release
+      - name: Original watcher layout metadata read-only regression
+        run: dotnet run --project tests/NativeWatcherLayoutReadRegression -c Release
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |
