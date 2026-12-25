@@ -1,0 +1,24 @@
+name: 清理已合入原版主线回归分支
+on:
+  push:
+    branches: [ci/original-regression-20261224]
+    paths: [.github/workflows/prune-native-job9-oracle.yml]
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/workflows
+      - run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "162ac3aa86e5c161f977b28e744dbd36a1045c69"
+          git fetch --depth=2 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = "162ac3aa86e5c161f977b28e744dbd36a1045c69"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent 8935358fba338e12dd0054a9570432cea14a8132'
+          test "$(git ls-remote origin refs/heads/feature/test-native-job9-early-story-oracle | cut -f1)" = "8935358fba338e12dd0054a9570432cea14a8132"
+          git push --atomic --force-with-lease=refs/heads/feature/test-native-job9-early-story-oracle:8935358fba338e12dd0054a9570432cea14a8132 origin :refs/heads/feature/test-native-job9-early-story-oracle
+          test -z "$(git ls-remote origin refs/heads/feature/test-native-job9-early-story-oracle)"
