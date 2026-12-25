@@ -44,7 +44,8 @@ Check(store.Backend=="mysql" && store.Counts()==(0,0),"fresh dedicated MySQL wor
 
 
 const string clean="fixedcleanqa", alias="fixedaliasqa", wrong="fixedwrongqa", locked="fixedlockqa",
-    attributes="fixedattrsqa", overflow="fixedoverflowqa", duplicate="fixedduplicateqa", conflict="fixedconflictqa";
+    attributes="fixedattrsqa", overflow="fixedoverflowqa", duplicate="fixedduplicateqa", conflict="fixedconflictqa",
+    equipmentLock="fixedequiplockqa", sortLock="fixedsortlockqa";
 const long cube=3037, color=3033, goldCube=3262;
 long[] ids=[3033,3034,3035,3036,3037,3262,10100115,10100116,10099773,10099774,10099775,10158124];
 bool Fixed(long item)=>ids.Contains(item);
@@ -68,21 +69,24 @@ var rows=new[]{
     Old(8,overflow,0,(_,inv)=>inv.Add(new JsonArray(367,cube,int.MaxValue))),
     Old(9,overflow,1,(_,inv)=>inv.Add(new JsonArray(367,cube,1))),
     Old(10,duplicate,0,(_,inv)=>{inv.Add(new JsonArray(367,cube,3));inv.Add(new JsonArray(367,cube,2));}),
-    Old(11,conflict,0,(_,inv)=>inv.Add(new JsonArray(367,cube,5)))
+    Old(11,conflict,0,(_,inv)=>inv.Add(new JsonArray(367,cube,5))),
+    Old(12,equipmentLock,0,(root,inv)=>{inv.Add(new JsonArray(367,cube,5));root["equipment_lock"]=new JsonObject{["367"]=true};}),
+    Old(13,sortLock,0,(root,inv)=>{inv.Add(new JsonArray(367,cube,5));root["sort_lock"]=new JsonObject{["367"]=true};})
 };
-string[] blocked=[alias,wrong,locked,attributes,overflow,duplicate,conflict];
+string[] blocked=[alias,wrong,locked,attributes,overflow,duplicate,conflict,equipmentLock,sortLock];
 var source=new
 {
     Accounts=rows.Select(r=>r.AccountId).Distinct().Select(a=>new AccountRow(a,DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
         CharStore.HashPassword("synthetic-fixed-migration-"+a))).ToArray(),
-    Characters=rows,NextCharId=12,
+    Characters=rows,NextCharId=14,
     // Deliberately contradictory synthetic marker: preserve both raw claims,
     // never allow either copy to become a second legitimate spend.
     AccountFixedMaterials=new Dictionary<string,object>{[conflict]=new{Version=1,Revision=7L,
         Counts=new long[]{0,0,0,0,5,0,0,0,0,0,0,0}}}
 };
 Check(CharStore.LegacyGoldCube(goldCube,121)&&CharStore.AllowedBagPosition(rows[2],goldCube,121)&&
-    !CharStore.AllowedBagPosition(rows[4],cube,10)&&CharStore.LockedInBag(rows[5],367),
+    !CharStore.AllowedBagPosition(rows[4],cube,10)&&CharStore.LockedInBag(rows[5],367)&&
+    CharStore.LockedInBag(rows[11],367)&&CharStore.LockedInBag(rows[12],367),
     "actual original legacy gold alias, wrong cube position and explicit lock source contracts");
 store.ImportNativeSave(JsonSerializer.SerializeToUtf8Bytes(source));
 CharStore Reopen()=>new(cfg,log,output);
@@ -117,7 +121,7 @@ bool NoFixedRows(int id)
 JsonObject Pool(string account)=>Globals()["AccountFixedMaterials"]![account]!.AsObject();
 long Amount(string account,int at)=>Pool(account)["Counts"]![at]!.GetValue<long>();
 long PoolRevision(string account)=>Pool(account)["Revision"]!.GetValue<long>();
-Check(store.Counts()==(8,11)&&Revision()==1&&store.ValidateDb().Ok,
+Check(store.Counts()==(10,13)&&Revision()==1&&store.ValidateDb().Ok,
     "valid plus ambiguous independent accounts persist in one supported import transaction");
 var global=Globals();
 Check(global["AccountFixedMaterialBlocks"] is JsonObject blocks&&
@@ -142,6 +146,14 @@ Check(store.BuySeriaShopItem(store.FindCharacter(11)!,3033,1)==null&&Revision()=
 var lockBefore=RawRole(6).StateJson;
 Check(store.BuySeriaShopItem(store.FindCharacter(6)!,3033,1)==null&&Revision()==rev&&RawRole(6).StateJson==lockBefore,
     "blocked legacy original locked source still declines without mutation");
+foreach(var (id,key) in new[]{(12,"equipment_lock"),(13,"sort_lock")})
+{
+    var before=RawRole(id).StateJson;
+    Check(store.BuySeriaShopItem(store.FindCharacter(id)!,3033,1)==null&&Revision()==rev&&
+        RawRole(id).StateJson==before&&Globals()["AccountFixedMaterialBlocks"]![store.FindCharacter(id)!.AccountId]!
+            .GetValue<string>().Contains(key,StringComparison.Ordinal),
+        "blocked legacy original fixed material lock remains protected "+key);
+}
 var oldAlias=store.FindCharacter(3)!;
 var aliasPaid=store.BuySeriaShopItem(oldAlias,3033,1);
 Check(aliasPaid!=null&&Held(Durable(3),cube)==5&&Held(Durable(4),cube)==2&&
@@ -167,14 +179,18 @@ var paid=store.BuySeriaShopItem(store.FindCharacter(2)!,3033,1);
 Check(paid!=null&&PoolRevision(clean)==3&&Amount(clean,4)==5&&Amount(clean,0)==1&&
     Held(Durable(1),cube)==5&&Held(Durable(2),color)==1&&NoFixedRows(1)&&NoFixedRows(2),
     "current exact-version normal shared original purchase spends and grants once");
-var live=store.FindCharacter(2)!;var raw=JsonNode.Parse(live.StateJson)!.AsObject();
-raw["inventory_locks"]=new JsonObject{["367"]=true};
+var live=store.FindCharacter(2)!;
 var commit=typeof(CharStore).GetMethod("CommitCharacterState",BindingFlags.Instance|BindingFlags.NonPublic,null,
     [typeof(CharRow),typeof(string)],null)!;
 rev=Revision();
-Check(commit.Invoke(store,[live,raw.ToJsonString()])==null&&Revision()==rev&&
-    !CharStore.LockedInBag(Durable(2),367)&&Amount(clean,4)==5,
-    "unverified new fixed pool metadata mutation rejects rather than silently introduce a per-role lock bypass");
+foreach(string key in new[]{"equipment_lock","inventory_locks","sort_lock"})
+{
+    var raw=JsonNode.Parse(live.StateJson)!.AsObject();
+    raw[key]=new JsonObject{["367"]=true};
+    Check(commit.Invoke(store,[live,raw.ToJsonString()])==null&&Revision()==rev&&
+        !CharStore.LockedInBag(Durable(2),367)&&Amount(clean,4)==5,
+        "unverified new fixed pool metadata mutation rejects rather than introduce per-role lock bypass "+key);
+}
 Check(store.DeleteCharacter(clean,1)&&Amount(clean,4)==5&&PoolRevision(clean)==3&&
     Held(Durable(2),cube)==5&&NoFixedRows(2),
     "removing one actual synthetic role preserves the shared account material balance independently");
