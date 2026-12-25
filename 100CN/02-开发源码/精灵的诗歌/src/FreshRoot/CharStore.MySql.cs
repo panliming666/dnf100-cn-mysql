@@ -51,21 +51,27 @@ public sealed partial class CharStore
             // durable world, so shared-wallet changes are staged exactly once.
             var baseline = ReadMySqlWorld();
             PrepareAccountCera(baseline);
+            PrepareAccountFixedMaterials(baseline,report:false);
             var candidate = next ?? _file;
             if(importing)
+            {
                 PrepareAccountCera(candidate);
+                PrepareAccountFixedMaterials(candidate);
+            }
             else
             {
                 PrepareMissingAccountCera(candidate,baseline);
                 StageAccountCera(candidate,baseline);
+                StageAccountFixedMaterials(candidate,baseline);
             }
-            mysql.Save(JsonSerializer.SerializeToUtf8Bytes(candidate));
+            mysql.Save(JsonSerializer.SerializeToUtf8Bytes(FixedMaterialStorage(candidate)));
             if (next != null) _file = next;
         }
         catch
         {
             _file = ReadMySqlWorld();
             PrepareAccountCera(_file);
+            PrepareAccountFixedMaterials(_file,report:false);
             throw;
         }
     }
