@@ -109,7 +109,15 @@ public sealed partial class CharStore
             previous.Type>=128 || previous.GrowthUntil!=0) return default;
         if (!ConsumeCraft(inv,card.Slot,card.ItemId,1)) return default;
         int gold=GetGold(row);
+        // Keep the native fixed material positions, including allowed legacy gold cubes.
+        // Ordinary recipe inputs retain the original reverse legal stack order.
+        var fixedInputs=Enumerable.Range(0,formula.Costs.Length/2).Select(i=>(long)formula.Costs[i*2])
+            .Where(i=>FixedCubeSlot(i)>=0).ToHashSet();
+        var misplaced=inv.Where(i=>fixedInputs.Contains(i.ItemId)&&
+            !AllowedBagPosition(row,i.ItemId,i.Slot)).ToArray();
+        if(misplaced.Length!=0)inv.RemoveAll(i=>misplaced.Contains(i));
         if (!ConsumeQuestItems(row,inv,formula.Costs,ref gold) || gold!=GetGold(row)) return default;
+        inv.AddRange(misplaced);
         foreach (var old in GetInventory(row))
             if (!inv.Any(i=>i.Slot==old.Slot) && !ClearBagPosition(root,row,old.Slot,false)) return default;
 
