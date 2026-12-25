@@ -148,7 +148,8 @@ byte[] Request(CharRow row)
 byte[] Success()
 {
     using var mem=new MemoryStream();using var writer=new BinaryWriter(mem);
-    writer.Write((byte)1);writer.Write((uint)card);writer.Write((byte)0);
+    // C593 starts with the common expert ACK success, then its own native result byte.
+    writer.Write((byte)1);writer.Write((byte)1);writer.Write((uint)card);writer.Write((byte)0);
     writer.Write((uint)(durability-1));writer.Write(0u);writer.Write((uint)card);
     return mem.ToArray();
 }
@@ -178,6 +179,7 @@ bool ActualEnchant(CharRow before,CharRow after,byte[] ack,long revision)
 {
     var old=CharStore.GetCraftState(before)[targetSlot];
     var current=CharStore.GetCraftState(after)[targetSlot];
+    Console.WriteLine($"OBS valid enchant: role={after.Id} ack={Convert.ToHexString(ack)} expected={Convert.ToHexString(Success())} attributesSame={current==(old with {EnchantCard=card,EnchantStage=0})} retainedExtension={JsonNode.Parse(after.StateJson)!["equipment_craft"]![targetSlot.ToString()]!["audit_extension"]} gear={Held(after,gear)} card={Held(after,card)} cost3227={Held(after,3227)} cost3167={Held(after,3167)} gold={CharStore.GetGold(after)} uses={Uses(after)} exp={Experience(after)} rank={Rank(after)} skillSame={CharStore.GetSkills(after).OrderBy(x=>x.Key).SequenceEqual(CharStore.GetSkills(before).OrderBy(x=>x.Key))} wornSame={CharStore.GetEquipment(after).SequenceEqual(CharStore.GetEquipment(before))} durableSame={store.FindCharacter(after.Id)==after} revision={revision}->{Revision()}");
     return ack.SequenceEqual(Success()) &&
         current==(old with {EnchantCard=card,EnchantStage=0}) &&
         JsonNode.Parse(after.StateJson)!["equipment_craft"]![targetSlot.ToString()]!["audit_extension"]!.GetValue<int>()==17 &&
