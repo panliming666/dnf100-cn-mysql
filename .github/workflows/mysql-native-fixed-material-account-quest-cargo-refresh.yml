@@ -1,0 +1,92 @@
+name: 原版隔离MySQL持久化回归
+on:
+  push:
+    branches: ['ci/mysql-native-fixed-material-account-quest-cargo-refresh']
+permissions:
+  contents: read
+concurrency:
+  group: mysql-native-fixed-material-account-quest-cargo-refresh
+  cancel-in-progress: false
+jobs:
+  synthetic-mysql:
+    name: 原版固定晶块账号仓移动后的任务通知专项回归
+    env:
+      AUDIT_MODES: native-fixed-material-account-quest-cargo-refresh
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            100CN/02-开发源码/精灵的诗歌/src/FreshRoot
+            100CN/构建支持/离线包
+            100CN/02-开发源码/精灵的诗歌/服务端规则
+            100CN/02-开发源码/MOD管理核心/PVF合并
+            100CN/02-开发源码/RemoteTransport
+            tests/NativeFixedMaterialAccountQuestCargoMySqlRegression
+            100CN/发行对照
+          sparse-checkout-cone-mode: true
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '10.0.405'
+      - name: Build isolated live session regression
+        run: dotnet build tests/NativeFixedMaterialAccountQuestCargoMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
+      - name: Execute assigned isolated synthetic MySQL suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          name=dnf100-stage1-mysql
+          net=cn100audit-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT
+          marker=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT
+          test -z "$(docker ps -aq --filter name="^/${name}$")"
+          test -z "$(docker network ls -q --filter name="^$net$")"
+          test -z "$(ss -H -ltn 'sport = :33360')"
+          root="$(openssl rand -hex 24)"
+          pass="$(openssl rand -hex 24)"
+          echo "::add-mask::$root"
+          echo "::add-mask::$pass"
+          image=docker.io/library/mysql@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea
+          docker pull "$image"
+          resolved="$(docker image inspect --format '{{index .RepoDigests 0}}' "$image")"
+          [[ "$resolved" =~ ^(mysql|docker.io/library/mysql)@sha256:[0-9a-f]{64}$ ]]
+          printf 'Official MySQL image %s\n' "$resolved"
+          cid=''
+          cleanup() {
+            if [[ -n "$cid" ]] && [[ "$(docker inspect --format '{{index .Config.Labels "cn100-audit"}}' "$cid" 2>/dev/null || true)" == "$marker" ]]; then
+              docker rm -f -v "$cid" >/dev/null || true
+            fi
+            if [[ "$(docker network inspect --format '{{index .Labels "cn100-audit"}}' "$net" 2>/dev/null || true)" == "$marker" ]]; then
+              docker network rm "$net" >/dev/null || true
+            fi
+          }
+          trap cleanup EXIT
+          docker network create --driver bridge --opt com.docker.network.bridge.host_binding_ipv4=127.0.0.1 --label "cn100-audit=$marker" "$net" >/dev/null
+          cid="$(docker run -d --rm --name "$name" --label "cn100-audit=$marker" --network "$net" -p 127.0.0.1:33360:3306 -e MYSQL_ROOT_PASSWORD="$root" "$resolved")"
+          sql() {
+            docker exec -i "$cid" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot -h127.0.0.1 --protocol=TCP --batch --skip-column-names'
+          }
+          ready=0
+          for n in $(seq 1 60); do
+            if echo 'SELECT 1;' | sql >/dev/null 2>&1; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" = 1
+          version="$(echo 'SELECT VERSION();' | sql)"
+          [[ "$version" =~ ^8\.4\. ]]
+          echo "Synthetic MySQL version $version"
+          test "$(docker inspect --format '{{index .Config.Labels "cn100-audit"}}' "$cid")" = "$marker"
+          test "$(docker port "$cid" 3306/tcp)" = '127.0.0.1:33360'
+          printf "CREATE USER 'cn100_audit'@'%%' IDENTIFIED BY '%s';\n" "$pass" | sql
+          failed=0
+          for mode in $AUDIT_MODES; do
+            schema="dnf100_audit_$(date -u +%Y%m%d_%H%M%S)"
+            [[ "$schema" =~ ^dnf100_audit_[0-9]{8}_[0-9]{6}$ ]]
+            printf "CREATE DATABASE %s CHARACTER SET utf8mb4 COLLATE utf8mb4_bin; GRANT SELECT,INSERT,UPDATE,DELETE,CREATE,ALTER,INDEX,REFERENCES ON %s.* TO 'cn100_audit'@'%%';\n" "$schema" "$schema" | sql
+            test "$(printf "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='%s';\n" "$schema" | sql)" = 0
+            echo "BEGIN isolated suite $mode"
+            CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeFixedMaterialAccountQuestCargoMySqlRegression -c Release --no-build
+            echo "END isolated suite $mode"
+            sleep 1
+          done
+          test "$failed" = 0
