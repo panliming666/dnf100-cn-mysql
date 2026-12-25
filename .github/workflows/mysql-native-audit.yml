@@ -1,4 +1,4 @@
-name: 原版隔离MySQL持久化回归
+name: 契约免费恢复跨服务日专项复现
 on:
   push:
     branches: ['ci/mysql-native-audit']
@@ -21,153 +21,15 @@ jobs:
             100CN/02-开发源码/精灵的诗歌/服务端规则
             100CN/02-开发源码/MOD管理核心/PVF合并
             100CN/02-开发源码/RemoteTransport
-            tests/FullFeatureRegression
-            tests/GmPersonalReadMySqlRegression
-            tests/NativeRaidMySqlRegression
-            tests/StoryTrainSettlementRegression
-            tests/NativePickupCargoMySqlRegression
-            tests/NativeMaterialSortMySqlRegression
-            tests/NativeProductionMySqlRegression
-            tests/NativeMaterialMoveMySqlRegression
-            tests/FullRepairPlanMySqlRegression
-            tests/NativeWeaponSkillRegression
-            tests/GmLoginGiftMySqlRegression
-            tests/ExileRetryMailMySqlRegression
-            tests/NativeOffHandSkillRegression
-            tests/NativeFactionQuestionMySqlRegression
-            tests/NativeCommunicatorMySqlRegression
-            tests/NativeForgeDurabilityRegression
-            tests/NativeReinforcementDurabilityRegression
-            tests/NativeAmplificationGradeRegression
-            tests/NativeTournamentMailMySqlRegression
-            tests/NativeRepairToolSceneRegression
-            tests/NativeAmplificationDurabilityRegression
-            tests/NativeDailyCollectionPeriodMySqlRegression
-            tests/NativeHuntCountMySqlRegression
-            tests/NativeRoger21LegalMaterialRegression
-            tests/NativeSkillMasterExpiryRegression
-            tests/NativeKiriLegalCubesRegression
-            tests/NativeLostLandCollectionEligibilityMySqlRegression
-            tests/NativeSkillMasterCascadeRegression
-            tests/NativeLostLandDoctorMySqlRegression
-            tests/NativeStormNavigationEligibilityMySqlRegression
-            tests/NativeExpertFixedCubesRegression
-            tests/NativeBobiPetGrowthRegression
-            tests/NativeCinematic3817LivingMySqlRegression
-            tests/NativeCharacterCreationRegression
-            tests/NativeStarterWearMySqlRegression
-            tests/NativeRaidMaterialOracleMySqlRegression
-            tests/NativeCharacterCreationRaceRegression
-            tests/NativeCharacterIdBoundaryRegression
-            tests/NativeLastCharacterRegression
-            tests/NativeOrdinaryRepairTargetMySqlRegression
-            tests/NativeBlackCrowSoloSkillResetMySqlRegression
-            tests/NativeOrdinaryFullRepairTargetMySqlRegression
-            tests/NativeAccountCargoPeriodRegression
-            tests/NativeAuctionAmbiguousSourceMySqlRegression
-            tests/NativeQuestObjectWalletMySqlRegression
-            tests/NativeNpcSaleGearCountMySqlRegression
-            tests/NativePcRewardDayBoundaryRegression
+            tests/NativeFreeTownRestDayBoundaryRegression
             100CN/发行对照
           sparse-checkout-cone-mode: true
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         with:
           dotnet-version: '10.0.405'
-      - name: Build existing integration project
-        run: dotnet build tests/FullFeatureRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build local GM personal read integration project
-        run: dotnet build tests/GmPersonalReadMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native raid admission integration project
-        run: dotnet build tests/NativeRaidMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native story train settlement integration project
-        run: dotnet build tests/StoryTrainSettlementRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native pickup cargo integration project
-        run: dotnet build tests/NativePickupCargoMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native material sort integration project
-        run: dotnet build tests/NativeMaterialSortMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native material production integration project
-        run: dotnet build tests/NativeProductionMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native material move integration project
-        run: dotnet build tests/NativeMaterialMoveMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build full repair plan integration project
-        run: dotnet build tests/FullRepairPlanMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native quest weapon skill integration
-        run: dotnet build tests/NativeWeaponSkillRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build GM login gift integration
-        run: dotnet build tests/GmLoginGiftMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build Exile retry mail integration
-        run: dotnet build tests/ExileRetryMailMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native Vagabond offhand integration
-        run: dotnet build tests/NativeOffHandSkillRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native faction question integration
-        run: dotnet build tests/NativeFactionQuestionMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native communicator integration
-        run: dotnet build tests/NativeCommunicatorMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native forge durability integration
-        run: dotnet build tests/NativeForgeDurabilityRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build reinforcement durability integration
-        run: dotnet build tests/NativeReinforcementDurabilityRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native amplification grade integration
-        run: dotnet build tests/NativeAmplificationGradeRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native tournament mail integration
-        run: dotnet build tests/NativeTournamentMailMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native repair tool scene integration
-        run: dotnet build tests/NativeRepairToolSceneRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native amplification durability integration
-        run: dotnet build tests/NativeAmplificationDurabilityRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native daily collection period integration
-        run: dotnet build tests/NativeDailyCollectionPeriodMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native hunt count integration
-        run: dotnet build tests/NativeHuntCountMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native Roger legacy material integration
-        run: dotnet build tests/NativeRoger21LegalMaterialRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build existing skill master expiry regression
-        run: dotnet build tests/NativeSkillMasterExpiryRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native Kiri legal cubes integration
-        run: dotnet build tests/NativeKiriLegalCubesRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native lost land collection eligibility integration
-        run: dotnet build tests/NativeLostLandCollectionEligibilityMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native skill master cascade regression
-        run: dotnet build tests/NativeSkillMasterCascadeRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native lost land doctor integration
-        run: dotnet build tests/NativeLostLandDoctorMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native-storm-navigation integration
-        run: dotnet build tests/NativeStormNavigationEligibilityMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native-expert-fixed-cubes integration
-        run: dotnet build tests/NativeExpertFixedCubesRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native-bobi-pet-growth integration
-        run: dotnet build tests/NativeBobiPetGrowthRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native cinematic living integration
-        run: dotnet build tests/NativeCinematic3817LivingMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native character creation integration
-        run: dotnet build tests/NativeCharacterCreationRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native starter wear integration
-        run: dotnet build tests/NativeStarterWearMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native raid material oracle integration
-        run: dotnet build tests/NativeRaidMaterialOracleMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native character creation race integration
-        run: dotnet build tests/NativeCharacterCreationRaceRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native character ID boundary integration
-        run: dotnet build tests/NativeCharacterIdBoundaryRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native last character lifecycle integration
-        run: dotnet build tests/NativeLastCharacterRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native ordinary repair target regression
-        run: dotnet build tests/NativeOrdinaryRepairTargetMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native Black Crow solo skill reset integration
-        run: dotnet build tests/NativeBlackCrowSoloSkillResetMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build native ordinary full repair target integration
-        run: dotnet build tests/NativeOrdinaryFullRepairTargetMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build NativeAccountCargoPeriodRegression
-        run: dotnet build tests/NativeAccountCargoPeriodRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build NativeAuctionAmbiguousSourceMySqlRegression
-        run: dotnet build tests/NativeAuctionAmbiguousSourceMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build NativeQuestObjectWalletMySqlRegression
-        run: dotnet build tests/NativeQuestObjectWalletMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build NativeNpcSaleGearCountMySqlRegression
-        run: dotnet build tests/NativeNpcSaleGearCountMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Build NativePcRewardDayBoundaryRegression
-        run: dotnet build tests/NativePcRewardDayBoundaryRegression -c Release -m:1 /p:UseSharedCompilation=false
-      - name: Execute forty-nine isolated synthetic MySQL suites
+      - name: Build free town rest day regression
+        run: dotnet build tests/NativeFreeTownRestDayBoundaryRegression -c Release -m:1 /p:UseSharedCompilation=false
+      - name: Execute isolated free town rest regression
         shell: bash
         run: |
           set -euo pipefail
@@ -213,108 +75,12 @@ jobs:
           test "$(docker inspect --format '{{index .Config.Labels "cn100-audit"}}' "$cid")" = "$marker"
           test "$(docker port "$cid" 3306/tcp)" = '127.0.0.1:33360'
           printf "CREATE USER 'cn100_audit'@'%%' IDENTIFIED BY '%s';\n" "$pass" | sql
-          for mode in native-options-feedback trade mailbox-read-recovery gm-personal-read native-raid story-train native-pickup-cargo native-material-sort native-production native-material-move full-repair-plan native-weapon-skill gm-login-gift exile-retry-mail native-offhand-skill native-faction-question native-communicator native-forge-durability native-reinforcement-durability native-amplification-grade native-tournament-mail native-repair-tool-scene native-amplification-durability native-daily-collection-period native-hunt-count native-roger21-legal-material native-skill-master-expiry native-kiri-legal-cubes native-land-collection-eligibility native-skill-master-cascade native-land-doctor native-storm-navigation native-expert-fixed-cubes native-bobi-pet-growth native-cinematic-living native-character-creation native-starter-wear native-raid-material-oracle native-character-creation-race native-character-id-boundary native-last-character native-ordinary-repair-target native-blackcrow-solo-skill-reset native-ordinary-full-repair-target native-account-cargo-period native-auction-ambiguous-source native-quest-object-wallet native-npc-sale-gear-count native-pc-reward-day-boundary; do
+          for mode in native-free-town-rest-day-boundary; do
             schema="dnf100_audit_$(date -u +%Y%m%d_%H%M%S)"
             [[ "$schema" =~ ^dnf100_audit_[0-9]{8}_[0-9]{6}$ ]]
             printf "CREATE DATABASE %s CHARACTER SET utf8mb4 COLLATE utf8mb4_bin; GRANT SELECT,INSERT,UPDATE,DELETE,CREATE,ALTER,INDEX,REFERENCES ON %s.* TO 'cn100_audit'@'%%';\n" "$schema" "$schema" | sql
             test "$(printf "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='%s';\n" "$schema" | sql)" = 0
             echo "BEGIN isolated suite $mode"
-            if [[ "$mode" == gm-personal-read ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/GmPersonalReadMySqlRegression -c Release --no-build
-            elif [[ "$mode" == native-raid ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeRaidMySqlRegression -c Release --no-build
-              python3 -c 'import json,sys; j=json.load(open(sys.argv[1])); print("Synthetic raid wire observation summary:"); print(json.dumps({"complete":j["complete"],"runs":[{"mode":r["mode"],"first":r["first"],"players":r["players"],"start":[{"timerIndex":p["timerIndex"],"stateIndex":p["stateIndex"]} for p in r["start"]],"entry":[p["timer"] for p in r["entry"]],"load":[p["timer"] for p in r["loads"]]} for r in j["runs"]]},ensure_ascii=False))' "artifacts/native-raid-mysql/$schema/raid-wire-observations.json"
-            elif [[ "$mode" == story-train ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/StoryTrainSettlementRegression -c Release --no-build -- --mysql
-            elif [[ "$mode" == native-pickup-cargo ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativePickupCargoMySqlRegression -c Release --no-build
-            elif [[ "$mode" == native-material-sort ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeMaterialSortMySqlRegression -c Release --no-build
-            elif [[ "$mode" == native-production ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeProductionMySqlRegression -c Release --no-build
-            elif [[ "$mode" == native-material-move ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeMaterialMoveMySqlRegression -c Release --no-build
-            elif [[ "$mode" == full-repair-plan ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/FullRepairPlanMySqlRegression -c Release --no-build
-            elif [[ "$mode" == native-weapon-skill ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeWeaponSkillRegression -c Release --no-build -- --mysql
-            elif [[ "$mode" == gm-login-gift ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/GmLoginGiftMySqlRegression -c Release --no-build
-            elif [[ "$mode" == exile-retry-mail ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/ExileRetryMailMySqlRegression -c Release --no-build
-            elif [[ "$mode" == native-offhand-skill ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeOffHandSkillRegression -c Release --no-build -- --mysql
-            elif [[ "$mode" == native-faction-question ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeFactionQuestionMySqlRegression -c Release --no-build
-            elif [[ "$mode" == native-communicator ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeCommunicatorMySqlRegression -c Release --no-build
-            elif [[ "$mode" == native-forge-durability ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeForgeDurabilityRegression -c Release --no-build -- --mysql
-            elif [[ "$mode" == native-reinforcement-durability ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeReinforcementDurabilityRegression -c Release --no-build -- --mysql
-            elif [[ "$mode" == native-amplification-grade ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeAmplificationGradeRegression -c Release --no-build -- --mysql
-            elif [[ "$mode" == native-tournament-mail ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeTournamentMailMySqlRegression -c Release --no-build
-            elif [[ "$mode" == native-repair-tool-scene ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeRepairToolSceneRegression -c Release --no-build -- --mysql
-            elif [[ "$mode" == native-amplification-durability ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeAmplificationDurabilityRegression -c Release --no-build -- --mysql
-            elif [[ "$mode" == native-daily-collection-period ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeDailyCollectionPeriodMySqlRegression -c Release --no-build
-            elif [[ "$mode" == native-hunt-count ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeHuntCountMySqlRegression -c Release --no-build
-            elif [[ "$mode" == native-roger21-legal-material ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeRoger21LegalMaterialRegression -c Release --no-build
-            elif [[ "$mode" == native-skill-master-expiry ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeSkillMasterExpiryRegression -c Release --no-build -- --mysql
-            elif [[ "$mode" == native-kiri-legal-cubes ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeKiriLegalCubesRegression -c Release --no-build -- --mysql
-            elif [[ "$mode" == native-land-collection-eligibility ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeLostLandCollectionEligibilityMySqlRegression -c Release --no-build
-            elif [[ "$mode" == native-skill-master-cascade ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeSkillMasterCascadeRegression -c Release --no-build -- --mysql
-            elif [[ "$mode" == native-land-doctor ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeLostLandDoctorMySqlRegression -c Release --no-build
-            elif [[ "$mode" == native-storm-navigation ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeStormNavigationEligibilityMySqlRegression -c Release --no-build
-            elif [[ "$mode" == native-expert-fixed-cubes ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeExpertFixedCubesRegression -c Release --no-build -- --mysql
-            elif [[ "$mode" == native-bobi-pet-growth ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeBobiPetGrowthRegression -c Release --no-build -- --mysql
-            elif [[ "$mode" == native-cinematic-living ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeCinematic3817LivingMySqlRegression -c Release --no-build
-            elif [[ "$mode" == native-character-creation ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeCharacterCreationRegression -c Release --no-build -- --mysql
-            elif [[ "$mode" == native-starter-wear ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeStarterWearMySqlRegression -c Release --no-build
-            elif [[ "$mode" == native-raid-material-oracle ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeRaidMaterialOracleMySqlRegression -c Release --no-build
-            elif [[ "$mode" == native-character-creation-race ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeCharacterCreationRaceRegression -c Release --no-build -- --mysql
-            elif [[ "$mode" == native-character-id-boundary ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeCharacterIdBoundaryRegression -c Release --no-build -- --mysql
-            elif [[ "$mode" == native-last-character ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeLastCharacterRegression -c Release --no-build -- --mysql
-            elif [[ "$mode" == native-ordinary-repair-target ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeOrdinaryRepairTargetMySqlRegression -c Release --no-build
-            elif [[ "$mode" == native-blackcrow-solo-skill-reset ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeBlackCrowSoloSkillResetMySqlRegression -c Release --no-build
-            elif [[ "$mode" == native-ordinary-full-repair-target ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeOrdinaryFullRepairTargetMySqlRegression -c Release --no-build
-            elif [[ "$mode" == native-account-cargo-period ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeAccountCargoPeriodRegression -c Release --no-build -- --mysql
-            elif [[ "$mode" == native-auction-ambiguous-source ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeAuctionAmbiguousSourceMySqlRegression -c Release --no-build
-            elif [[ "$mode" == native-quest-object-wallet ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeQuestObjectWalletMySqlRegression -c Release --no-build
-            elif [[ "$mode" == native-npc-sale-gear-count ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeNpcSaleGearCountMySqlRegression -c Release --no-build
-            elif [[ "$mode" == native-pc-reward-day-boundary ]]; then
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativePcRewardDayBoundaryRegression -c Release --no-build -- --mysql
-            else
-              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/FullFeatureRegression -c Release --no-build -- "--$mode"
-            fi
+            CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeFreeTownRestDayBoundaryRegression -c Release --no-build -- --mysql
             echo "END isolated suite $mode"
-            sleep 1
           done
