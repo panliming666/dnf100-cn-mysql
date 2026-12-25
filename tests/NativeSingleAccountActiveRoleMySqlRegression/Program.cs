@@ -260,8 +260,8 @@ Check(lateRemoved.Length==0&&Fingerprint()==lateBefore&&Live(b)&&game.IsOnline(1
 var last=Send(b,21,Request(3035));shared[4]-=5;shared[2]++;
 Check(Ack(last,21)&&WirePurchase(last,Durable(1),3035)&&PoolBoth(shared)&&WireDelta(last,367,uint.MaxValue,0),
     "legitimately switched active role consumes last shared crystals once and emits original zero row");
-string empty=Fingerprint();var noStock=Send(b,21,Request(3036));
-Check(!Ack(noStock,21)&&Fingerprint()==empty,"depleted original shared balance cannot be spent twice");
+string emptyBalanceFingerprint=Fingerprint();var noStock=Send(b,21,Request(3036));
+Check(!Ack(noStock,21)&&Fingerprint()==emptyBalanceFingerprint,"depleted original shared balance cannot be spent twice");
 Check(Ack(Send(b,7,[]),7)&&!Live(b)&&!game.IsOnline(1),"release before simultaneous new login selection");
 
 using var memD=new MemoryStream();using var memE=new MemoryStream();
