@@ -24,8 +24,9 @@ public sealed partial class CharStore {
   var target=pets.SingleOrDefault(p=>p.Slot==slot);if(target==null||PetProgress.Definition(target.Item) is { Egg:true }||target.EnchantCard==rule.Card||(rule.Targets.Length>0&&!rule.Targets.Contains(target.Item)))return null;
   pets[pets.IndexOf(target)]=target with{EnchantCard=rule.Card,EnchantStage=0};
   var costs=rule.Materials.Concat(new[]{new PetBeads.Cost(bead.ItemId,1)}).GroupBy(c=>c.Item).Select(g=>(Item:g.Key,Count:g.Sum(c=>c.Count))).ToArray();
-  if(costs.Any(c=>inv.Where(i=>i.ItemId==c.Item && !LockedInBag(expected,i.Slot)).Sum(i=>i.Count)<c.Count))return null;
-  foreach(var cost in costs){long left=cost.Count;foreach(var src in inv.Where(i=>i.ItemId==cost.Item && !LockedInBag(expected,i.Slot)).OrderBy(i=>i.Slot==materialSlot?0:1).ToArray()){int take=(int)Math.Min(left,src.Count);ConsumeFromSlot(inv,src.Slot,src.ItemId,take);left-=take;if(left==0)break;}}
+  bool EligibleCost((int Slot,long ItemId,long Count) item)=>AllowedBagPosition(expected,item.ItemId,item.Slot)&&!LockedInBag(expected,item.Slot);
+  if(costs.Any(c=>inv.Where(i=>i.ItemId==c.Item && EligibleCost(i)).Sum(i=>i.Count)<c.Count))return null;
+  foreach(var cost in costs){long left=cost.Count;foreach(var src in inv.Where(i=>i.ItemId==cost.Item && EligibleCost(i)).OrderBy(i=>i.Slot==materialSlot?0:1).ToArray()){int take=(int)Math.Min(left,src.Count);ConsumeFromSlot(inv,src.Slot,src.ItemId,take);left-=take;if(left==0)break;}}
   return CommitCharacterState(expected,PetInventory.Write(WithInventory(expected.StateJson,inv),pets));
  }
 }
