@@ -132,6 +132,10 @@ jobs:
         run: dotnet build tests/NativeBlackCrowSoloSkillResetMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
       - name: Build native ordinary full repair target integration
         run: dotnet build tests/NativeOrdinaryFullRepairTargetMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
+      - name: Original Albert collection count read-only regression
+        run: dotnet run --project tests/NativeAlbertCollectionCountRegression -c Release
+      - name: Original equipment quality projection read-only regression
+        run: dotnet run --project tests/NativeEquipmentQualityProjectionRegression -c Release
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |
