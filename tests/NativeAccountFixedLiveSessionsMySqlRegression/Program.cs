@@ -262,6 +262,54 @@ Send(b,7,[]);Send(b,8,[]);
 var reselected=Select(b,2);
 Check(WirePool(reselected,expected)&&Live(a)&&Live(b),
     "actual reselection still returns authoritative exact N13, independent sibling remains live");
+if(acceptedB)
+{
+    // Genuine same-balance ABA through the production add/remove entry
+    // points. Neither is a fabricated raw write or a replayed client plan.
+    Drain(a);Drain(b);Drain(c);
+    var stale=b.Selected!;
+    var added=store.AddInventoryItem(account,1,3037,2);
+    var removed=store.RemoveInventoryItem(account,1,3037,2);
+    Check(added.Row!=null&&removed.Ok&&Held(Durable(1),3037)==0&&
+        stale.FixedMaterialRevision!=Durable(2).FixedMaterialRevision&&
+        ReadPool(stale).SequenceEqual(ReadPool(Durable(2))),
+        "actual out-of-band shared balance ABA restores same numeric value at higher authority version");
+    string aba=Fingerprint();
+    var emptyAfterAba=Send(b,21,Request(3036));var updateAbaA=Drain(a);
+    Check(!Ack(emptyAfterAba,21)&&Fingerprint()==aba&&b.Selected!.FixedMaterialRevision==Durable(2).FixedMaterialRevision&&
+        a.Selected!.FixedMaterialRevision==Durable(1).FixedMaterialRevision&&
+        !emptyAfterAba.Concat(updateAbaA).Any(f=>f.Class==0&&f.Op==14&&f.Body.Length>=5&&
+            BitConverter.ToUInt16(f.Body,3) is >=363 and <=374),
+        "valid live ABA refreshes only authority version, emits no redundant fixed-row delta, refusal remains zero-write");
+
+    Check(store.AddInventoryItem(account,1,3037,10).Row!=null,"actual external native grant provides ten current shared crystals");
+    var refillPay=Send(a,21,Request(3036));
+    Check(Ack(refillPay,21)&&Held(Durable(2),3037)==5&&Held(b.Selected!,3037)==5,
+        "pre-command refresh handles actual external credit, sibling observes resulting positive shared payment");
+    Drain(a);Drain(b);Drain(c);
+    var priorLive=b.Selected!;
+    long ownBefore=Held(priorLive,ordinary);
+    Check(store.AddInventoryItem(account,2,ordinary,1).Row!=null&&
+        store.AddInventoryItem(account,1,3037,5).Row!=null&&
+        Held(Durable(2),ordinary)==ownBefore+1&&Held(Durable(2),3037)==10&&Held(priorLive,3037)==5,
+        "genuine external ordinary-role write plus later shared credit creates incompatible stale live projection with spendable old stock");
+    string dirty=Fingerprint();
+    var dirtyPay=Send(b,21,Request(3033));
+    Check(!Ack(dirtyPay,21)&&Fingerprint()==dirty&&b.Selected==priorLive&&
+        Held(Durable(2),ordinary)==ownBefore+1&&Held(Durable(2),3037)==10&&
+        !dirtyPay.Any(f=>f.Class==0&&f.Op==14&&f.Body.Length>=5&&
+            BitConverter.ToUInt16(f.Body,3) is >=363 and <=374),
+        "incompatible stale ordinary role cannot be overwritten or silently rebased into a purchase; original CAS remains nonwriting");
+    Send(b,7,[]);Send(b,8,[]);
+    var recovered=Select(b,2);
+    Check(WirePool(recovered,ReadPool(Durable(2)))&&Held(b.Selected!,ordinary)==ownBefore+1&&Held(b.Selected!,3037)==10,
+        "normal real reselection reads durable nonshared and shared changes after safe refusal");
+    var freshPay=Send(b,21,Request(3033));
+    Check(Ack(freshPay,21)&&WirePurchase(freshPay,Durable(2),3033)&&Held(Durable(2),3037)==5&&
+        Held(Durable(1),3037)==5&&Held(Durable(2),ordinary)==ownBefore+1&&
+        RawRole(3)==foreignBefore&&ReadPool(Durable(3)).SequenceEqual(outside),
+        "reselected correct authoritative role may purchase exactly once, unrelated ordinary grant and foreign account preserved");
+}
 Console.WriteLine($"Native live same-account materials MySQL: {checks} passed; {defects} failed expectations.");
 if(defects!=0)throw new InvalidOperationException("FAIL original shared live-session projection contract");
 internal sealed record Frame(byte Class,ushort Op,byte[] Body);
