@@ -1,0 +1,28 @@
+name: 原版智慧之柱静态副本资料只读专项
+on:
+  push:
+    branches: ['ci/native-wisdom-pillar-layout-read']
+permissions:
+  contents: read
+jobs:
+  pure-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            100CN/02-开发源码/精灵的诗歌/src/FreshRoot
+            100CN/构建支持/离线包
+            100CN/02-开发源码/精灵的诗歌/服务端规则
+            100CN/02-开发源码/MOD管理核心/PVF合并
+            100CN/02-开发源码/RemoteTransport
+            tests/NativeWisdomPillarLayoutReadRegression
+            100CN/发行对照
+          sparse-checkout-cone-mode: true
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '10.0.405'
+      - name: Run native read-only wisdom pillar layout regression
+        run: dotnet run --project tests/NativeWisdomPillarLayoutReadRegression/NativeWisdomPillarLayoutReadRegression.csproj -c Release
