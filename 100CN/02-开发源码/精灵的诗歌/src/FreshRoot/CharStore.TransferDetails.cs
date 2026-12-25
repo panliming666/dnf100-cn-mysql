@@ -34,8 +34,9 @@ public sealed partial class CharStore
     internal static AuctionEdit? PlanAuctionSource(CharRow row,int slot,long item,long count,long fee,out byte[]? raw,out TransferDetails? details)
     {
         raw=null;details=null;
-        if(slot<3||item<=0||count is <=0 or >int.MaxValue||fee is <0 or >int.MaxValue||GetGold(row)<fee||
-            GetInventory(row).Count(p=>p.Slot==slot&&p.ItemId==item&&p.Count>=count)!=1||LockedInBag(row,slot)||
+        if(slot<3||item<=0||count is <=0 or >int.MaxValue||fee is <0 or >int.MaxValue||GetGold(row)<fee)return null;
+        var source=GetInventory(row).Where(p=>p.Slot==slot).ToArray();
+        if(source.Length!=1||source[0].ItemId!=item||source[0].Count<count||LockedInBag(row,slot)||
             DailyShopItem(item)||VoucherDays(item)>0||SpecialWeekly(item)||MondayCashItem(item)||MonthlyCashItem(item)||
             PcRoomRental.IsRental(item)||PrivilegeRentals.Contains(item)||
             ModCatalog.HiddenCollectionCoin(item)||ModCatalog.ReservedConsumable(item)||AdventureRules.Currency(item)!=TeamCurrency.None)return null;
@@ -43,7 +44,7 @@ public sealed partial class CharStore
         bool gear=CategoryRange(item).Start==9;
         var craft=GetCraftState(row).GetValueOrDefault(slot);
         if(binding!="[free]"&&!(gear&&binding is "[sealing]" or "[seal]"&&!GetUnsealed(row).ContainsKey(slot)))return null;
-        if(gear&&(count!=1||GetInventory(row).Single(p=>p.Slot==slot).Count!=1||craft is {BoundByWear:true} or {Inherited:true} or {PurifiedSoul:true} or {Fusion:not null} or {GrowthUntil:>0} or {PrivilegeLease:>0}))return null;
+        if(gear&&(count!=1||source[0].Count!=1||craft is {BoundByWear:true} or {Inherited:true} or {PurifiedSoul:true} or {Fusion:not null} or {GrowthUntil:>0} or {PrivilegeLease:>0}))return null;
         if(!AllowedBagPosition(row,item,slot)||SharedStone(item)&&DatedJarStone(row,slot))return null;
         var packet=Packets.UpdateItem14(slot,item,count,GetUnsealed(row),GetDurability(row));
         Packets.ApplyCraftAttributes(packet,3,slot,GetCraftState(row),GetChangeAbility(row));
