@@ -76,8 +76,90 @@ object? Projection(CharRow? row)=>row==null?null:new
     Completed=CharStore.GetCompletedQuests(row).Order().ToArray(),Accepted=CharStore.GetAcceptedQuests(row).Order().ToArray()
 };
 void WriteTrace(bool complete=false)=>File.WriteAllText(Path.Combine(output,"job9-early-story-server-oracle.json"),
-    JsonSerializer.Serialize(new{source="89c2ae96840ac2fd2b6a8e8f2e356e137809f520c",synthetic=true,scope="actual native server dispatch and fresh MySQL; synthetic combat and C36 reported area, no graphical client",completed=complete,
+    JsonSerializer.Serialize(new{source="89c2ae96840ac2fd2b6a8e8f2e356e137809f520c",wireOracleSource="0b922aab78452d5cc0e279ff24eee6181125c9b9",synthetic=true,scope="actual native server dispatch and fresh MySQL; synthetic combat and C36 reported area, no graphical client",completed=complete,
         job,dungeon,frames=trace,assertions=passed},new JsonSerializerOptions{WriteIndented=true}));
+// Read the emitted bytes independently of Packets.QuestList and
+// QuestCatalog.Completed. Record whole available order and all nonzero
+// completed flags; the 30,004-byte decoded body is also kept in the trace.
+static uint QuestVarint(byte[] data,ref int at)
+{
+    uint value=0;
+    for(int shift=0;shift<=28;shift+=7)
+    {
+        if(at>=data.Length)throw new InvalidDataException("truncated observed quest varint");
+        byte next=data[at++];
+        if(shift==28&&(next&0xf0)!=0)throw new InvalidDataException("oversized observed quest varint");
+        value|=(uint)(next&0x7f)<<shift;
+        if((next&0x80)==0)return value;
+    }
+    throw new InvalidDataException("invalid observed quest varint");
+}
+static (uint Level,uint[] Ids) DecodeAvailable(byte[] body)
+{
+    if(body.Length<4||BitConverter.ToUInt32(body,0)!=body.Length-4)
+        throw new InvalidDataException("unexpected observed N21 protobuf length");
+    int at=4;
+    if(QuestVarint(body,ref at)!=8||QuestVarint(body,ref at)!=21||
+        QuestVarint(body,ref at)!=16)
+        throw new InvalidDataException("unexpected observed N21 opcode or level fields");
+    uint level=QuestVarint(body,ref at);
+    if(QuestVarint(body,ref at)!=24||QuestVarint(body,ref at)!=level)
+        throw new InvalidDataException("unexpected observed N21 repeated level");
+    var ids=new List<uint>();
+    while(at<body.Length)
+    {
+        if(QuestVarint(body,ref at)!=32)throw new InvalidDataException("unexpected observed N21 quest field");
+        ids.Add(QuestVarint(body,ref at));
+    }
+    return (level,ids.ToArray());
+}
+static byte[] DecodeCompleted(byte[] body)
+{
+    using var input=new MemoryStream(body);
+    using var compressed=new System.IO.Compression.ZLibStream(input,System.IO.Compression.CompressionMode.Decompress);
+    var result=new byte[30004];compressed.ReadExactly(result);
+    if(compressed.ReadByte()!=-1||BitConverter.ToUInt32(result,0)!=30000)
+        throw new InvalidDataException("unexpected observed N342 decoded completion array");
+    return result;
+}
+static QuestWireObservation[] ObserveQuestResponse(ushort command,byte[] request,List<Frame> frames)
+{
+    if(command is not (4 or 31 or 33 or 34 or 42))return [];
+    var observations=new List<QuestWireObservation>();
+    for(int i=0;i<frames.Count;i++)
+    {
+        var f=frames[i];
+        if(f.Class!=0||f.Op is not (21 or 342 or 345 or 561))continue;
+        var hex=Convert.ToHexString(f.Body);
+        if(f.Op==21)
+        {
+            if(f.Compression!=0)throw new InvalidDataException("unexpected compressed N21");
+            var available=DecodeAvailable(f.Body);
+            observations.Add(new(i,f.Op,f.Compression,hex,available.Level,available.Ids));
+        }
+        else if(f.Op==342)
+        {
+            if(f.Compression!=1)throw new InvalidDataException("missing native N342 compression marker");
+            var decoded=DecodeCompleted(f.Body);
+            var flags=Enumerable.Range(0,30000).Where(id=>decoded[4+id]!=0)
+                .Select(id=>new CompletedQuestFlag(id,decoded[4+id])).ToArray();
+            observations.Add(new(i,f.Op,f.Compression,hex,DecodedLength:decoded.Length,
+                CompletedFlags:flags,DecodedSha256:Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(decoded)),
+                DecodedBase64:Convert.ToBase64String(decoded)));
+        }
+        else observations.Add(new(i,f.Op,f.Compression,hex));
+    }
+    // Empty notices on repeat/ineligible C31 are an observed outcome, not a
+    // synthetic packet. Keep the exact original response order for Rust.
+    Console.WriteLine("OBS native quest wire "+JsonSerializer.Serialize(new{
+        command,quest=(command is 31 or 33 or 34)&&request.Length>=4?(uint?)BitConverter.ToUInt16(request,2):null,
+        order=frames.Select((f,i)=>new{Index=i,f.Class,f.Op,Length=f.Body.Length,f.Compression,
+            Ack=f.Class==1&&f.Op==command?Convert.ToHexString(f.Body):null}).ToArray(),
+        notices=observations.Select(o=>new{o.Index,o.Opcode,o.Compression,o.RawBodyHex,o.Level,o.AvailableIds,
+            o.DecodedLength,o.CompletedFlags,o.DecodedSha256}).ToArray()
+    }));
+    return observations.ToArray();
+}
 List<Frame> Send(ushort op,byte[] body)
 {
     var before=Durable();
@@ -90,11 +172,12 @@ List<Frame> Send(ushort op,byte[] body)
     while(memory.Position<memory.Length)
     {
         var raw=Wire.ReadServerFrameAsync(memory,CancellationToken.None).GetAwaiter().GetResult();
-        frames.Add(new(raw[0],BitConverter.ToUInt16(raw,1),raw[16..]));
+        frames.Add(new(raw[0],BitConverter.ToUInt16(raw,1),raw[16..],raw[15]));
     }
     if(character==0&&op==5&&store.ListCharacters(account) is {Count:1} roster)character=roster[0].Id;
     var after=Durable();
-    trace.Add(new{command=op,request=Convert.ToHexString(body),beforePhase,beforeMap,
+    var observedQuestWire=ObserveQuestResponse(op,body,frames);
+    trace.Add(new{command=op,request=Convert.ToHexString(body),beforePhase,beforeMap,observedQuestWire,
         before=Projection(before),phase=player.Phase,player.DungeonId,player.MapId,
         player.Town,player.Area,player.X,player.Y,player.Dir,player.Op31Sent,player.SettlementStarted,player.SettlementPublished,
         after=Projection(after),frames=frames.Select(f=>new {f.Class,f.Op,length=f.Body.Length,
@@ -450,4 +533,8 @@ Check(Reply(finalSelection,4)&&player.Selected==Durable()&&
 Check(store.ValidateDb().Ok&&!File.Exists(Path.Combine(output,"state","store.json")),"isolated MySQL validates with no local fallback");
 WriteTrace(true);
 Console.WriteLine($"JOB9_NATIVE_EARLY_STORY_ORACLE {passed} actual assertions; trace={Path.Combine(output,"job9-early-story-server-oracle.json")}");
-internal sealed record Frame(byte Class,ushort Op,byte[] Body);
+internal sealed record Frame(byte Class,ushort Op,byte[] Body,byte Compression);
+internal sealed record CompletedQuestFlag(int Id,byte Flag);
+internal sealed record QuestWireObservation(int Index,ushort Opcode,byte Compression,string RawBodyHex,
+    uint? Level=null,uint[]? AvailableIds=null,int? DecodedLength=null,CompletedQuestFlag[]? CompletedFlags=null,
+    string? DecodedSha256=null,string? DecodedBase64=null);
