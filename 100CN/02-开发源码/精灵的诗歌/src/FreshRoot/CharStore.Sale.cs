@@ -62,7 +62,7 @@ public sealed partial class CharStore
                 _ when GiftCatalog.OriginalSellPrice(item.ItemId) is {} original => original,
                 _ => 10
             };
-            if (unit <= 0 || (gear && count != 1)) return false;
+            if (unit <= 0 || (gear && (count != 1 || item.Count != 1))) return false;
             long credit = (long)unit * count;
             if (credit > int.MaxValue - gold - total) return false;
             total += credit;

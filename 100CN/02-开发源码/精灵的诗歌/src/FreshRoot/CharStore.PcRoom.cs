@@ -84,16 +84,21 @@ public sealed partial class CharStore
     {
         if (op is not (1542 or 1629) || !perks.HasRewardGrade || (op==1629 && !perks.Epic)) return null;
         string account=expected.AccountId, today=FatigueDay(now);
+        bool SameDay()=>today==FatigueDay(DateTimeOffset.UtcNow);
         bool login=op==1542;
         long item=login ? perks.LoginItem : 490018656;
         var inventory=GetInventory(expected);
         if (!PlaceInBag(expected,inventory,item,1,out var part)) return null;
         var planned=expected with {StateJson=WithInventory(expected.StateJson,inventory)};
         if (!GetInventory(planned).OrderBy(p=>p.Slot).SequenceEqual(inventory.OrderBy(p=>p.Slot))) return null;
+        // WithInventory stamps the real service day, independently of the
+        // request's earlier trusted timestamp. Never pair stock with an old receipt.
+        if (JsonNode.Parse(planned.StateJson)?[PcBagDay] is not JsonValue stamped ||
+            !stamped.TryGetValue<string>(out var stockDay) || stockDay!=today) return null;
 
         PcGrant? Prepare(PcClaimDay current)
         {
-            if (current.Day!=today || (login ? current.Login : current.Rented(expected.Id))) return null;
+            if (!SameDay() || current.Day!=today || (login ? current.Login : current.Rented(expected.Id))) return null;
             var receipt=login ? current with { Login=true }
                 : current with { RentalCharacters=[..current.RentalCharacters ?? [],expected.Id] };
             return new(planned,receipt,part.Slot,item,part.Count);
@@ -109,6 +114,7 @@ public sealed partial class CharStore
                 var next=_file.StageRoster();
                 next.Characters[index]=planned;
                 next.PcRoomClaims=new(_file.PcRoomClaims) { [account]=grant.Receipt };
+                if(!SameDay()) return null;
                 try { SaveFile(next); return grant; }
                 catch (Exception) { return null; }
             }
@@ -131,6 +137,7 @@ public sealed partial class CharStore
             save.Parameters.AddWithValue("a",account);
             save.Parameters.AddWithValue("b",JsonSerializer.SerializeToUtf8Bytes(grant.Receipt));
             save.ExecuteNonQuery();
+            if(!SameDay()) return null;
             tx.Commit();
             return grant;
         }
