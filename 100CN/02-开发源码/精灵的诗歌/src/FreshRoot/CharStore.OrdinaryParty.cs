@@ -37,7 +37,7 @@ public sealed partial class CharStore
             var next=_file.StageRoster();
             var rows=plans.Select((row,index)=>WithGmSnapshot(expected[index],row)).ToArray();
             for(int i=0;i<rows.Length;i++)next.Characters[indexes[i]]=rows[i];
-            try{SaveFile(next);return rows;}
+            try{SaveFile(next);return indexes.Select(index=>next.Characters[index]).ToArray();}
             catch(Exception error)when(error is MySqlConnector.MySqlException or IOException or InvalidOperationException)
             {
                 _log.Write("ordinary-party-admission-rejected type="+error.GetType().Name);

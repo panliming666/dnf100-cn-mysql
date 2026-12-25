@@ -149,7 +149,7 @@ public sealed partial class CharStore
                 next.PremiumExpirations=new(_file.PremiumExpirations){[expected.AccountId]=expires};
             }
             if(sewing&&!ActivitySwitches.Enabled(427))return null;
-            try {SaveFile(next);error=0;return row;}
+            try {SaveFile(next);error=0;return next.Characters[index];}
             catch(Exception failure)when(failure is MySqlConnector.MySqlException or IOException or InvalidOperationException) {
                 _log.Write("cash cart persistence rejected type="+failure.GetType().Name);return null;
             }

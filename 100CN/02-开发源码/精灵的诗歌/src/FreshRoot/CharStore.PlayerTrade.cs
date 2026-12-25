@@ -44,7 +44,8 @@ public sealed partial class CharStore
                 if(GetGold(rows[side])!=balance)return null;
             }
             var next=_file.StageRoster();for(int side=0;side<2;side++)next.Characters[indexes[side]]=rows[side];
-            try{SaveFile(next);return new(rows,received.Select(side=>side.ToArray()).ToArray());}
+            try{SaveFile(next);for(int side=0;side<2;side++)rows[side]=next.Characters[indexes[side]];
+                return new(rows,received.Select(side=>side.ToArray()).ToArray());}
             catch(Exception error)when(error is MySqlConnector.MySqlException or IOException or InvalidOperationException) {
                 _log.Write("native-player-trade-rejected type="+error.GetType().Name);return null;
             }

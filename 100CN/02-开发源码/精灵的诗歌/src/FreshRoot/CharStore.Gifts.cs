@@ -153,7 +153,8 @@ public sealed partial class CharStore
             try
             {
                 SaveRosterRow(index, updated);
-                return updated;
+                var saved = _file.Characters[index];
+                return saved.FixedMaterialRevision!=updated.FixedMaterialRevision ? saved : updated;
             }
             catch (Exception)
             {
