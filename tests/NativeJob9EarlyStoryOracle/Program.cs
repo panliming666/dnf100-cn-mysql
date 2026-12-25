@@ -191,10 +191,10 @@ List<Frame> Send(ushort op,byte[] body)
  // new grant, claim, activity, challenge, or card actions.
  void ObserveStoryWire(string label,ushort command,List<Frame> frames)
  {
-     ushort[] notices=[14,23,24,31,34,35,36,37,38,71,561,1337];
+     ushort[] notices=[14,19,23,24,31,34,35,36,37,38,71,561,1337];
      var selectedFrames=frames.Select((f,i)=>new{Frame=f,Index=i})
          .Where(x=>(x.Frame.Class==0&&notices.Contains(x.Frame.Op))||
-             (x.Frame.Class==1&&x.Frame.Op==command))
+             (x.Frame.Class==1&&(x.Frame.Op==command||command==42&&x.Frame.Op==71)))
          .Select(x=>new{x.Index,x.Frame.Class,x.Frame.Op,x.Frame.Compression,
              Length=x.Frame.Body.Length,BodyHex=x.Frame.Body.Length<=2048?Convert.ToHexString(x.Frame.Body):null,
              Sha256=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(x.Frame.Body))}).ToArray();
@@ -209,6 +209,7 @@ List<Frame> Send(ushort op,byte[] body)
      // AdventureData itself applies service-week/month projections, so it is
      // separately named as normalized data, not claimed raw SQL state.
      var reopened=new CharStore(cfg,log,output);
+     var committedRole=reopened.FindCharacter(character)!;
      var dataMethod=typeof(CharStore).GetMethod("AdventureData",Flags)!;
      object? adventure=dataMethod.Invoke(reopened,[account]);
      var normalized=JsonSerializer.SerializeToElement(adventure,adventure!.GetType());
@@ -223,7 +224,10 @@ List<Frame> Send(ushort op,byte[] body)
          battlePassEnabled=game.Activities.Enabled(2520),
          rewardGrade=player.Perks.HasRewardGrade,blackDiamond=player.Perks.BlackDiamond,
          cardGold,player.FreeCardIndex,player.FreeCardClaimed,
-         roleGold=CharStore.GetGold(Durable()!),roleExp=CharStore.GetExp(Durable()!)};
+         roleGold=CharStore.GetGold(committedRole),roleExp=CharStore.GetExp(committedRole),roleLevel=committedRole.Level,
+         roleSkills=CharStore.GetSkills(committedRole).OrderBy(kv=>kv.Key).Select(kv=>new{Id=kv.Key,Rank=kv.Value.Level,kv.Value.Slot}).ToArray(),
+         roleSpentSp=CharStore.GetSpSpent(committedRole),roleAvailableSp=CharStore.AvailableSp(committedRole),
+         roleAvailableTp=CharStore.AvailableTp(committedRole)};
      settlementObservations.Add(observation);
      Console.WriteLine("OBS native story state "+JsonSerializer.Serialize(observation));
  }
@@ -510,7 +514,9 @@ Check(Reply(storyExit,42)&&player.Phase=="Town"&&player.Town==38&&player.Area==2
 var reward=QuestRewards.Resolve(beforeHandIn,quest,ushort.MaxValue);
 Check(reward.HasValue&&reward.Value.Items.OrderBy(x=>x.Item).SequenceEqual(fixedRewards.Order().Select(x=>(x,1L))),
     "current native job9 exact seven fixed quest3145 items, no selection needed");
+ObserveStoryState("before C34 3145");
 var handIn=Quest(34,quest);
+ObserveStoryWire("C34 3145",34,handIn);
 ObserveStoryState("after C34 3145");
 var completedStory=Durable()!;
 Console.WriteLine("OBS C34 3145 before="+JsonSerializer.Serialize(Projection(beforeHandIn))+
@@ -563,7 +569,9 @@ Check(Reply(talk,33)&&Has(talk,561)&&NpcQuests.Remaining(afterNpc,nextQuest)==0&
     "actual C33 stores native NPC dialogue readiness, not automatic completion");
 var npcReward=QuestRewards.Resolve(afterNpc,nextQuest,ushort.MaxValue);
 Check(npcReward.HasValue,"current native quest4873 reward resolves without invented item selection");
+ObserveStoryState("before C34 4873");
 var finishNext=Quest(34,nextQuest);
+ObserveStoryWire("C34 4873",34,finishNext);
 ObserveStoryState("after C34 4873");
 var finishedRole=Durable()!;
 Console.WriteLine("OBS C34 4873 before="+JsonSerializer.Serialize(Projection(afterNpc))+
