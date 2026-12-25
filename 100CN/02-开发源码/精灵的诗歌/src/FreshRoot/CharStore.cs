@@ -60,6 +60,10 @@ public sealed partial class CharStore
         public Dictionary<string,Dictionary<byte,long>> PremiumExpirations {get;set;} = new();
         public Dictionary<string,string> AccountCargoItems {get;set;} = new();
         public Dictionary<string,int> AccountCera {get;set;} = new();
+        [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public Dictionary<string,FixedMaterialPool>? AccountFixedMaterials {get;set;}
+        [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public Dictionary<string,string>? AccountFixedMaterialBlocks {get;set;}
         public Dictionary<string,int> AccountCargoCapacity {get;set;} = new();
 
 		public Dictionary<string, string> AdventureGroups { get; set; } = new Dictionary<string, string>();
@@ -130,6 +134,9 @@ public sealed partial class CharStore
         _file = ReadMySqlWorld();
         if (File.Exists(_filePath) && _file.Accounts.Count == 0 && _file.Characters.Count == 0)
             throw new InvalidOperationException("检测到原生本地存档，请先明确导入到 MySQL；未自动创建新档。");
+        // The old raw balances become one durable account ledger before use.
+        if(PrepareAccountFixedMaterials(_file))
+            mysql.Save(JsonSerializer.SerializeToUtf8Bytes(FixedMaterialStorage(_file)));
         PrepareAccountCera(_file);
 	}
 
@@ -2754,7 +2761,7 @@ public sealed partial class CharStore
             next.NextCharId = id + 1;
             next.Characters.Add(charRow);
             SaveFile(next);
-			return charRow;
+			return _file.Characters.Single(c=>c.Id==id);
 		}
 	}
 
