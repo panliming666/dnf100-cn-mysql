@@ -130,7 +130,20 @@ var dispatch=typeof(GameServer).GetMethod("DispatchCoreAsync",instance)!;
     finally{online.TryRemove(row.Id,out _);}
 }
 string AckHex((byte Class,ushort Op,byte[] Body)[] frames)=>string.Join(",",frames.Where(f=>f.Class==1&&f.Op==44).Select(f=>Convert.ToHexString(f.Body)));
-bool Denied((byte Class,ushort Op,byte[] Body)[] frames)=>frames.Any(f=>f.Class==1&&f.Op==44&&f.Body.SequenceEqual(Packets.Fail(20)));
+// Actual rejected C44 trace reports a 12-byte body. Verify the compact error or its exact zero-padded form; report the complete observed bytes.
+byte[] expectedFail=Packets.Fail(20);
+bool Denied((byte Class,ushort Op,byte[] Body)[] frames)=>frames.Count(f=>f.Class==1&&f.Op==44)==1&&
+    frames.Any(f=>f.Class==1&&f.Op==44&&(f.Body.SequenceEqual(expectedFail)||
+    f.Body.Length==12&&f.Body.AsSpan(0,expectedFail.Length).SequenceEqual(expectedFail)&&
+    f.Body.Skip(expectedFail.Length).All(v=>v==0)));
+var failed=new List<string>();
+void ObserveDenial(string label,(byte Class,ushort Op,byte[] Body)[] frames,bool unchanged,bool roleUnchanged)
+{
+    bool denied=Denied(frames);
+    Console.WriteLine($"OBS {label} C44 ack={AckHex(frames)} denied={denied} databaseSame={unchanged} roleSame={roleUnchanged}");
+    if(denied&&unchanged&&roleUnchanged){checks++;Console.WriteLine("PASS "+label);}
+    else{failed.Add(label);Console.WriteLine("FAIL "+label);}
+}
 var before=Durable(1);var separateAccountCargo=store.AccountCargoSnapshot(legal);long rev=Revision();var frames=Send(before,first.Slot);var after=Durable(1);
 var ack=new List<byte>{1};Wire.PutU16(ack,(ushort)first.Slot);ack.Add(0);Wire.PutU32(ack,0);Wire.PutU32(ack,(uint)tool);
 Console.WriteLine($"OBS legal C44 ack={AckHex(frames)} capacity={CharStore.GetCargoCapacity(before)}->{CharStore.GetCargoCapacity(after)} tool={Held(before)}->{Held(after)} world={rev}->{Revision()}");
@@ -148,18 +161,19 @@ var extra=store.AddInventoryItem(legal,1,tool,1);
 Check(extra.Row!=null&&CharStore.GetCargoCapacity(Durable(1))==40&&At(Durable(1),extra.Slot)==1,
     "actual extra legal silver warehouse tool retained at current original capacity");
 var atLimit=Durable(1);string noExpand=Fingerprint();var limitFrames=Send(atLimit,extra.Slot);
-Check(Denied(limitFrames)&&Fingerprint()==noExpand&&Durable(1)==atLimit,
-    "original already-40-slot warehouse cannot consume a second silver tool or mutate any ledger");
+ObserveDenial("original already-40-slot warehouse cannot consume a second silver tool or mutate any ledger",
+    limitFrames,Fingerprint()==noExpand,Durable(1)==atLimit);
 var lockBefore=Durable(2);string lockFingerprint=Fingerprint();var lockFrames=Send(lockBefore,second.Slot);
-Check(Denied(lockFrames)&&Fingerprint()==lockFingerprint&&Durable(2)==lockBefore&&CharStore.LockedInBag(Durable(2),second.Slot),
-    "actual locked original tool refusal preserves all durable data");
+ObserveDenial("actual locked original tool refusal preserves all durable data",
+    lockFrames,Fingerprint()==lockFingerprint,Durable(2)==lockBefore&&CharStore.LockedInBag(Durable(2),second.Slot));
 var invalid=Durable(3);
 Check(!CharStore.AllowedBagPosition(invalid,tool,wrongSlot)&&At(invalid,wrongSlot)==1&&CharStore.GetCargoCapacity(invalid)==8,
     "actual old saved standalone tool is still in the original forbidden gear cell");
 string invalidFingerprint=Fingerprint();long invalidRev=Revision();var invalidFrames=Send(invalid,wrongSlot);var invalidAfter=Durable(3);
 Console.WriteLine($"OBS old wrong C44 ack={AckHex(invalidFrames)} capacity={CharStore.GetCargoCapacity(invalid)}->{CharStore.GetCargoCapacity(invalidAfter)} tool={Held(invalid)}->{Held(invalidAfter)} world={invalidRev}->{Revision()}");
-Check(Denied(invalidFrames)&&Fingerprint()==invalidFingerprint&&invalidAfter==invalid&&
-    At(invalidAfter,wrongSlot)==1&&CharStore.GetCargoCapacity(invalidAfter)==8,
-    "wrong original cargo tool bag position must refuse without consuming tool or changing warehouse or any durable data");
+ObserveDenial("wrong original cargo tool bag position must refuse without consuming tool or changing warehouse or any durable data",
+    invalidFrames,Fingerprint()==invalidFingerprint,invalidAfter==invalid&&
+    At(invalidAfter,wrongSlot)==1&&CharStore.GetCargoCapacity(invalidAfter)==8);
 Check(store.ValidateDb().Ok&&!File.Exists(Path.Combine(output,"state","store.json")),"fresh dedicated MySQL validates, no file fallback");
+if(failed.Count!=0)throw new InvalidOperationException("Failed cargo-tool cases: "+string.Join("; ",failed));
 Console.WriteLine($"Native silver cargo tool position MySQL: {checks} actual assertions.");
