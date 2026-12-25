@@ -1,0 +1,28 @@
+name: 清理已合入 C# 缺陷审查分支
+on:
+  push:
+    branches: [ci/original-regression-20261224]
+    paths: [.github/workflows/prune-native-bug-scan.yml]
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/workflows
+      - run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "184ec6b72ec47654bbe41b1e651a013ba972a559"
+          git fetch --depth=2 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = "184ec6b72ec47654bbe41b1e651a013ba972a559"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent 379c8e11780c2f15d36ced216c6346f4c3f52f6d'
+          test "$(git ls-remote origin refs/heads/feature/fix-account-cargo-period-stamps | cut -f1)" = "379c8e11780c2f15d36ced216c6346f4c3f52f6d"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent b1bec8c2126f5fc7a994db060194e59ca20a7724'
+          test "$(git ls-remote origin refs/heads/feature/fix-auction-ambiguous-source | cut -f1)" = "b1bec8c2126f5fc7a994db060194e59ca20a7724"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent e1f37ed29c38514b0fc11d075c1b201c2212b6b0'
+          test "$(git ls-remote origin refs/heads/feature/fix-quest-object-wallet-sync | cut -f1)" = "e1f37ed29c38514b0fc11d075c1b201c2212b6b0"
+          git push --atomic --force-with-lease=refs/heads/feature/fix-account-cargo-period-stamps:379c8e11780c2f15d36ced216c6346f4c3f52f6d --force-with-lease=refs/heads/feature/fix-auction-ambiguous-source:b1bec8c2126f5fc7a994db060194e59ca20a7724 --force-with-lease=refs/heads/feature/fix-quest-object-wallet-sync:e1f37ed29c38514b0fc11d075c1b201c2212b6b0 origin :refs/heads/feature/fix-account-cargo-period-stamps :refs/heads/feature/fix-auction-ambiguous-source :refs/heads/feature/fix-quest-object-wallet-sync
+          test -z "$(git ls-remote origin refs/heads/feature/fix-account-cargo-period-stamps refs/heads/feature/fix-auction-ambiguous-source refs/heads/feature/fix-quest-object-wallet-sync)"
