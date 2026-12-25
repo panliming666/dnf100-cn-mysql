@@ -151,8 +151,9 @@ public sealed partial class CharStore
         }
         else if(PassItems.CargoStage(item) is >0 and var target)
         {
-            // The original standalone silver cargo tool must be in a legal supply cell.
-            if(item==110 && !AllowedBagPosition(row,item,slot))return null;
+            // Both original standalone warehouse tools (silver 110, gold 68)
+            // must be in a legal supply cell.
+            if(!AllowedBagPosition(row,item,slot))return null;
             if(GetCargoStage(row)>=target)return null;
             state=WithCargoStage(state,target);
             if(GetCargoStage(row with {StateJson=state})!=target)return null;
