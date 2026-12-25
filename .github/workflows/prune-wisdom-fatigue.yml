@@ -1,0 +1,24 @@
+name: 清理已合入 C# 智慧引导疲劳修复分支
+on:
+  push:
+    branches: [ci/original-regression-20261224]
+    paths: [.github/workflows/prune-wisdom-fatigue.yml]
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/workflows
+      - run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "30f2da79add3efad9f385814be0827d74a3b972e"
+          git fetch --depth=2 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = "30f2da79add3efad9f385814be0827d74a3b972e"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent 67ae34c142a13984ec331b2dbc9140c194ee7c67'
+          test "$(git ls-remote origin refs/heads/feature/fix-wisdom-double-fatigue | cut -f1)" = "67ae34c142a13984ec331b2dbc9140c194ee7c67"
+          git push --atomic --force-with-lease=refs/heads/feature/fix-wisdom-double-fatigue:67ae34c142a13984ec331b2dbc9140c194ee7c67 origin :refs/heads/feature/fix-wisdom-double-fatigue
+          test -z "$(git ls-remote origin refs/heads/feature/fix-wisdom-double-fatigue )"
