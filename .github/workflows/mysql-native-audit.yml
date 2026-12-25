@@ -17,7 +17,7 @@ jobs:
           - shard: 1
             modes: 'native-options-feedback native-raid native-production gm-login-gift native-communicator native-tournament-mail native-hunt-count native-land-collection-eligibility native-expert-fixed-cubes native-starter-wear native-last-character native-account-cargo-period native-pc-reward-day-boundary native-character-entry-oracle native-job9-early-story native-extractor-position'
           - shard: 2
-            modes: 'trade story-train native-material-move exile-retry-mail native-forge-durability native-repair-tool-scene native-roger21-legal-material native-skill-master-cascade native-bobi-pet-growth native-raid-material-oracle native-ordinary-repair-target native-auction-ambiguous-source native-free-town-rest-day-boundary native-job9-tutorial-oracle native-account-fixed-materials'
+            modes: 'trade story-train native-material-move exile-retry-mail native-forge-durability native-repair-tool-scene native-roger21-legal-material native-skill-master-cascade native-bobi-pet-growth native-raid-material-oracle native-ordinary-repair-target native-auction-ambiguous-source native-free-town-rest-day-boundary native-job9-tutorial-oracle native-account-fixed-materials native-pet-bead-material-position'
           - shard: 3
             modes: 'mailbox-read-recovery native-pickup-cargo full-repair-plan native-offhand-skill native-reinforcement-durability native-amplification-durability native-skill-master-expiry native-land-doctor native-cinematic-living native-character-creation-race native-blackcrow-solo-skill-reset native-quest-object-wallet native-enchant-fixed-material native-prototype-voucher-expiry native-account-fixed-material-migration'
           - shard: 4
@@ -95,6 +95,7 @@ jobs:
             tests/NativeAccountFixedMaterialMigrationMySqlRegression
             tests/NativeAccountFixedDisassemblyMySqlRegression
             tests/NativeExtractorPositionMySqlRegression
+            tests/NativePetBeadExtraMaterialMySqlRegression
             100CN/发行对照
           sparse-checkout-cone-mode: true
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
@@ -218,6 +219,8 @@ jobs:
         run: dotnet build tests/NativeAccountFixedDisassemblyMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
       - name: Build native extractor legal position regression
         run: dotnet build tests/NativeExtractorPositionMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
+      - name: Build pet bead extra material regression
+        run: dotnet build tests/NativePetBeadExtraMaterialMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
       - name: Execute assigned isolated synthetic MySQL suites
         shell: bash
         run: |
@@ -386,6 +389,8 @@ jobs:
               CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeJob9EarlyStoryOracle -c Release --no-build || { echo "FAILED isolated suite $mode"; failed=1; sleep 1; continue; }
             elif [[ "$mode" == native-extractor-position ]]; then
               CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeExtractorPositionMySqlRegression -c Release --no-build || { echo "FAILED isolated suite $mode"; failed=1; sleep 1; continue; }
+            elif [[ "$mode" == native-pet-bead-material-position ]]; then
+              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativePetBeadExtraMaterialMySqlRegression -c Release --no-build || { echo "FAILED isolated suite $mode"; failed=1; sleep 1; continue; }
             elif [[ "$mode" == native-character-delete-identity ]]; then
               CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeCharacterDeleteIdentityMySqlRegression -c Release --no-build || { echo "FAILED isolated suite $mode"; failed=1; sleep 1; continue; }
             else
