@@ -160,6 +160,8 @@ jobs:
         run: dotnet run --project tests/NativeGrowthSupportLayoutReadRegression -c Release
       - name: Original wisdom pillar layout read-only regression
         run: dotnet run --project tests/NativeWisdomPillarLayoutReadRegression -c Release
+      - name: Original challenge panel read-only regression
+        run: dotnet run --project tests/NativeChallengePanelReadRegression -c Release
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |
