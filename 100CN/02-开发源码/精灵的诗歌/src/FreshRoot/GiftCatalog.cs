@@ -199,6 +199,9 @@ public static partial class GiftCatalog
         {
             if(body.Length!=3 || body[2]!=0 || !type.StartsWith("`[usable cera package]`"))
                 throw new InvalidDataException("Invalid fixed package request");
+            // This verified native eleven-item package belongs in a legal supply cell.
+            if(source.ItemId==490710857 && !CharStore.AllowedBagPosition(row,source.ItemId,slot))
+                throw new InvalidDataException("礼盒不在合法物品栏位置。");
             long[] values=Numbers(Section(text,"package data"));
             if(values.Length==0 || values.Length%2!=0)throw new InvalidDataException("Invalid package data");
             for(int i=0;i<values.Length;i+=2)rewards.Add(new(values[i],values[i+1],Kind(values[i],"stackable")));
