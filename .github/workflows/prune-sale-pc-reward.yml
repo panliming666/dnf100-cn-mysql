@@ -1,0 +1,26 @@
+name: 清理已合入 C# 出售和跨日奖励分支
+on:
+  push:
+    branches: [ci/original-regression-20261224]
+    paths: [.github/workflows/prune-sale-pc-reward.yml]
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/workflows
+      - run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "3b4505e087ee4715c392519210676c3f4cd7e224"
+          git fetch --depth=2 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = "3b4505e087ee4715c392519210676c3f4cd7e224"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent c96cb408d8b935c82dd7d195b13b164fc22c541f'
+          test "$(git ls-remote origin refs/heads/feature/fix-npc-sale-ambiguous-gear-count | cut -f1)" = "c96cb408d8b935c82dd7d195b13b164fc22c541f"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent 0e485de9fc8900c361aac76e10575248b9c0dfb1'
+          test "$(git ls-remote origin refs/heads/feature/fix-pc-reward-day-boundary | cut -f1)" = "0e485de9fc8900c361aac76e10575248b9c0dfb1"
+          git push --atomic --force-with-lease=refs/heads/feature/fix-npc-sale-ambiguous-gear-count:c96cb408d8b935c82dd7d195b13b164fc22c541f --force-with-lease=refs/heads/feature/fix-pc-reward-day-boundary:0e485de9fc8900c361aac76e10575248b9c0dfb1 origin :refs/heads/feature/fix-npc-sale-ambiguous-gear-count :refs/heads/feature/fix-pc-reward-day-boundary
+          test -z "$(git ls-remote origin refs/heads/feature/fix-npc-sale-ambiguous-gear-count refs/heads/feature/fix-pc-reward-day-boundary )"
