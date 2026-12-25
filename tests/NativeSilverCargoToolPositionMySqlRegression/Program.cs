@@ -130,12 +130,13 @@ var dispatch=typeof(GameServer).GetMethod("DispatchCoreAsync",instance)!;
     finally{online.TryRemove(row.Id,out _);}
 }
 string AckHex((byte Class,ushort Op,byte[] Body)[] frames)=>string.Join(",",frames.Where(f=>f.Class==1&&f.Op==44).Select(f=>Convert.ToHexString(f.Body)));
-// Actual rejected C44 trace reports a 12-byte body. Verify the compact error or its exact zero-padded form; report the complete observed bytes.
-byte[] expectedFail=Packets.Fail(20);
+// Actual legal full-capacity and locked controls return the original native
+// 12-byte C44 failure envelope, including the requested tool template.
+byte[] expectedFail=new byte[12];
+Packets.Fail(20).CopyTo(expectedFail,0);
+BinaryPrimitives.WriteUInt32LittleEndian(expectedFail.AsSpan(8),(uint)tool);
 bool Denied((byte Class,ushort Op,byte[] Body)[] frames)=>frames.Count(f=>f.Class==1&&f.Op==44)==1&&
-    frames.Any(f=>f.Class==1&&f.Op==44&&(f.Body.SequenceEqual(expectedFail)||
-    f.Body.Length==12&&f.Body.AsSpan(0,expectedFail.Length).SequenceEqual(expectedFail)&&
-    f.Body.Skip(expectedFail.Length).All(v=>v==0)));
+    frames.Any(f=>f.Class==1&&f.Op==44&&f.Body.SequenceEqual(expectedFail));
 var failed=new List<string>();
 void ObserveDenial(string label,(byte Class,ushort Op,byte[] Body)[] frames,bool unchanged,bool roleUnchanged)
 {
