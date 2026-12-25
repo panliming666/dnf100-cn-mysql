@@ -84,7 +84,26 @@ public sealed partial class CharStore {
    if(state==null)return(null,0);
   }
   else if(AdventureRules.Product(item.ItemId)!=null || VoucherDays(item.ItemId)>0)
+  {
    state=MoveAdventureTimes(expected,state,new Dictionary<int,int>{[from]=to});
+   // Personal-cargo splitting of the original legacy two-day prototype
+   // box keeps the one previously recorded deadline on both surviving copies.
+   // A full move or an unstamped old copy keeps the original behavior.
+   const long prototype=10302653;
+   if(capacity<0 && item.ItemId==prototype && count==1 && item.Count>count && other.ItemId==0 &&
+      source.Any(i=>i.Slot==sourceSlot && i.ItemId==prototype && i.Count==item.Count-count) &&
+      AllowedBagPosition(expected,prototype,deposit?sourceSlot:targetSlot) &&
+      originalState[AdventureExpiry]?[from.ToString()] is JsonArray {Count:2} original &&
+      original[0] is JsonValue template && template.TryGetValue<long>(out var originalItem) && originalItem==prototype &&
+      original[1] is JsonValue value && value.TryGetValue<long>(out var deadline) && deadline>0)
+   {
+    var timed=JsonNode.Parse(state)!.AsObject();
+    if(timed[AdventureExpiry] is not JsonObject expiryMap ||
+       !JsonNode.DeepEquals(expiryMap[to.ToString()],original))return(null,0);
+    expiryMap[from.ToString()]=original.DeepClone();
+    state=timed.ToJsonString();
+   }
+  }
   // Both deposits and withdrawals stamp both containers. Discard a plan
   // straddling a 06:00 reset rather than carrying dated goods into a new cycle.
   var transferEnded=DateTimeOffset.UtcNow;
