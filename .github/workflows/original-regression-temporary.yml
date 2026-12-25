@@ -168,6 +168,8 @@ jobs:
         run: dotnet run --project tests/NativePetArtifactCatalogReadRegression -c Release
       - name: Original base stats read-only regression
         run: dotnet run --project tests/NativeBaseStatsReadRegression -c Release
+      - name: Original fixed skill read-only regression
+        run: dotnet run --project tests/NativeFixedSkillReadRegression -c Release
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |
