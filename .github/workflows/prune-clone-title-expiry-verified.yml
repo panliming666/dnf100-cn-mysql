@@ -1,0 +1,24 @@
+name: 清理已合入克隆装扮期限回归分支
+on:
+  push:
+    branches: [ci/original-regression-20261224]
+    paths: [.github/workflows/prune-clone-title-expiry-verified.yml]
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/workflows
+      - run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "d839c611a011f26066e072696f3d233e54bcd3cf"
+          git fetch --depth=2 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = "d839c611a011f26066e072696f3d233e54bcd3cf"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent 1ccdee82389c5a42862169b221ff9472834cad30'
+          test "$(git ls-remote origin refs/heads/feature/test-native-clone-title-expiry | cut -f1)" = "1ccdee82389c5a42862169b221ff9472834cad30"
+          git push --atomic --force-with-lease=refs/heads/feature/test-native-clone-title-expiry:1ccdee82389c5a42862169b221ff9472834cad30 origin :refs/heads/feature/test-native-clone-title-expiry
+          test -z "$(git ls-remote origin refs/heads/feature/test-native-clone-title-expiry)"
