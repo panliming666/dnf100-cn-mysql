@@ -66,6 +66,7 @@ using var memory=new MemoryStream();
 var player=new GameSession{Authed=true,Account=account,Roster=store.ListCharacters(account),
     Stream=memory,Phase="Roster",GamePort=10019};
 var trace=new List<object>();
+var settlementObservations=new List<object>();
 int character=0;
 CharRow? Durable()=>character==0?null:new CharStore(cfg,log,output).FindCharacter(character);
 object? Projection(CharRow? row)=>row==null?null:new
@@ -77,7 +78,7 @@ object? Projection(CharRow? row)=>row==null?null:new
 };
 void WriteTrace(bool complete=false)=>File.WriteAllText(Path.Combine(output,"job9-early-story-server-oracle.json"),
     JsonSerializer.Serialize(new{source="89c2ae96840ac2fd2b6a8e8f2e356e137809f520c",wireOracleSource="0b922aab78452d5cc0e279ff24eee6181125c9b9",synthetic=true,scope="actual native server dispatch and fresh MySQL; synthetic combat and C36 reported area, no graphical client",completed=complete,
-        job,dungeon,frames=trace,assertions=passed},new JsonSerializerOptions{WriteIndented=true}));
+        job,dungeon,frames=trace,settlementObservations,assertions=passed},new JsonSerializerOptions{WriteIndented=true}));
 // Read the emitted bytes independently of Packets.QuestList and
 // QuestCatalog.Completed. Record whole available order and all nonzero
 // completed flags; the 30,004-byte decoded body is also kept in the trace.
@@ -185,6 +186,48 @@ List<Frame> Send(ushort op,byte[] body)
     WriteTrace();
     return frames;
 }
+
+ // These are bounded observations of the existing native dispatch, not
+ // new grant, claim, activity, challenge, or card actions.
+ void ObserveStoryWire(string label,ushort command,List<Frame> frames)
+ {
+     ushort[] notices=[14,23,24,31,34,35,36,37,38,71,561,1337];
+     var selectedFrames=frames.Select((f,i)=>new{Frame=f,Index=i})
+         .Where(x=>(x.Frame.Class==0&&notices.Contains(x.Frame.Op))||
+             (x.Frame.Class==1&&x.Frame.Op==command))
+         .Select(x=>new{x.Index,x.Frame.Class,x.Frame.Op,x.Frame.Compression,
+             Length=x.Frame.Body.Length,BodyHex=x.Frame.Body.Length<=2048?Convert.ToHexString(x.Frame.Body):null,
+             Sha256=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(x.Frame.Body))}).ToArray();
+     var observation=new{label,command,player.DungeonId,player.MapId,
+         order=frames.Select((f,i)=>new{Index=i,f.Class,f.Op,Length=f.Body.Length}).ToArray(),selectedFrames};
+     settlementObservations.Add(observation);
+     Console.WriteLine("OBS native story wire "+JsonSerializer.Serialize(observation));
+ }
+ void ObserveStoryState(string label)
+ {
+     // Fresh store reload, read-only AdventureFor/token/Challenges(false).
+     // AdventureData itself applies service-week/month projections, so it is
+     // separately named as normalized data, not claimed raw SQL state.
+     var reopened=new CharStore(cfg,log,output);
+     var dataMethod=typeof(CharStore).GetMethod("AdventureData",Flags)!;
+     object? adventure=dataMethod.Invoke(reopened,[account]);
+     var normalized=JsonSerializer.SerializeToElement(adventure,adventure!.GetType());
+     var challenges=reopened.AdventureChallenges(account,refreshRoster:false)
+         .Where(x=>x.Id is 58 or 59 or 60).ToArray();
+     var round=player.CardRound;
+     int member=round==null?-1:Array.IndexOf(round.Members,player);
+     uint? cardGold=member>=0&&round!.Gold.TryGetValue(member,out uint draw)?draw:null;
+     var observation=new{label,world=WorldRevision(),accountAdventureNormalized=normalized,
+         challengeToken=reopened.AdventureChallengeToken(account),challenges,
+         teamProgress=reopened.AdventureFor(account),sessionAdventure=player.Adventure,
+         battlePassEnabled=Activities.Enabled(2520),
+         rewardGrade=player.Perks.HasRewardGrade,blackDiamond=player.Perks.BlackDiamond,
+         cardGold,player.FreeCardIndex,player.FreeCardClaimed,
+         roleGold=CharStore.GetGold(Durable()!),roleExp=CharStore.GetExp(Durable()!)};
+     settlementObservations.Add(observation);
+     Console.WriteLine("OBS native story state "+JsonSerializer.Serialize(observation));
+ }
+
 bool Reply(List<Frame> frames,ushort op)=>frames.Any(f=>f.Class==1&&f.Op==op&&f.Body.Length>0&&f.Body[0]==1);
 bool Has(List<Frame> frames,ushort op)=>frames.Any(f=>f.Class==0&&f.Op==op);
 int Count(List<Frame> frames,ushort op)=>frames.Count(f=>f.Class==0&&f.Op==op);
@@ -411,6 +454,7 @@ for(int i=0;i<storyMaps.Length;i++)
         byte[] death=new byte[38];BitConverter.GetBytes((uint)actor).CopyTo(death,0);
         var before=Durable()!;
         var result=Send(39,death);storyKills++;storyClearNotices+=Count(result,31);
+        if(i==0&&actor==storyActors[i][0]||last)ObserveStoryWire(last?"terminal C39":"first C39",39,result);
         var after=Durable()!;
         Console.WriteLine($"OBS story C39 map={map} actor={actor} level={before.Level}->{after.Level} XP={CharStore.GetExp(before)}->{CharStore.GetExp(after)} fatigue={CharStore.GetFatigue(before)}->{CharStore.GetFatigue(after)} gold={CharStore.GetGold(before)}->{CharStore.GetGold(after)} N31={Count(result,31)}");
         Check(Has(result,38)&&player.KilledByMap.TryGetValue(map,out var dead)&&dead.Contains((uint)actor)&&
@@ -420,6 +464,7 @@ for(int i=0;i<storyMaps.Length;i++)
         {
             long revision=WorldRevision();
             var duplicate=Send(39,death);
+            ObserveStoryWire(last?"terminal C39 replay":"first C39 replay",39,duplicate);
             Check(Durable()==after&&WorldRevision()==revision&&!Has(duplicate,31)&&player.Kills==storyKills,
                 "same-room actor replay cannot duplicate reward "+map+"/"+actor);
         }
@@ -440,7 +485,10 @@ Check(storyKills==28&&storyClearNotices==1&&player.SettlementStarted&&!player.Se
     CharStore.QuestRemaining(bossCleared,quest)==0&&CharStore.WisdomReady(bossCleared,quest)&&
     !CharStore.GetCompletedQuests(bossCleared).Contains(quest),
     "terminal native boss produces exactly one N31 and a durable ready objective, not hand-in");
+ObserveStoryState("before C46");
 var settledStory=Send(46,new byte[16]);
+ObserveStoryWire("C46",46,settledStory);
+ObserveStoryState("after C46");
 var afterSettlement=Durable()!;
 Console.WriteLine("OBS C46 before="+JsonSerializer.Serialize(Projection(bossCleared))+
     " after="+JsonSerializer.Serialize(Projection(afterSettlement))+" raw_after="+RawRole());
@@ -449,9 +497,13 @@ Check(player.SettlementPublished&&Has(settledStory,34)&&Has(settledStory,35)&&!R
     "actual native ordinary story C46 publishes one result and persists progress");
 long settledRevision=WorldRevision();
 var replaySettlement=Send(46,new byte[16]);
+ObserveStoryWire("C46 replay",46,replaySettlement);
+ObserveStoryState("after C46 replay");
 Check(!Has(replaySettlement,34)&&!Has(replaySettlement,35)&&Durable()==afterSettlement&&WorldRevision()==settledRevision,
     "same-story C46 duplicate has no result, second EXP or persistent mutation");
 var storyExit=Send(42,[]);
+ObserveStoryWire("C42 exit",42,storyExit);
+ObserveStoryState("after C42 exit");
 var beforeHandIn=Durable()!;
 Check(Reply(storyExit,42)&&player.Phase=="Town"&&player.Town==38&&player.Area==2&&
     CharStore.QuestRemaining(beforeHandIn,quest)==0,"actual C42 returns to original entered area with durable ready objective");
@@ -459,6 +511,7 @@ var reward=QuestRewards.Resolve(beforeHandIn,quest,ushort.MaxValue);
 Check(reward.HasValue&&reward.Value.Items.OrderBy(x=>x.Item).SequenceEqual(fixedRewards.Order().Select(x=>(x,1L))),
     "current native job9 exact seven fixed quest3145 items, no selection needed");
 var handIn=Quest(34,quest);
+ObserveStoryState("after C34 3145");
 var completedStory=Durable()!;
 Console.WriteLine("OBS C34 3145 before="+JsonSerializer.Serialize(Projection(beforeHandIn))+
     " after="+JsonSerializer.Serialize(Projection(completedStory))+" raw_after="+RawRole());
@@ -511,6 +564,7 @@ Check(Reply(talk,33)&&Has(talk,561)&&NpcQuests.Remaining(afterNpc,nextQuest)==0&
 var npcReward=QuestRewards.Resolve(afterNpc,nextQuest,ushort.MaxValue);
 Check(npcReward.HasValue,"current native quest4873 reward resolves without invented item selection");
 var finishNext=Quest(34,nextQuest);
+ObserveStoryState("after C34 4873");
 var finishedRole=Durable()!;
 Console.WriteLine("OBS C34 4873 before="+JsonSerializer.Serialize(Projection(afterNpc))+
     " after="+JsonSerializer.Serialize(Projection(finishedRole))+" raw_after="+RawRole());
