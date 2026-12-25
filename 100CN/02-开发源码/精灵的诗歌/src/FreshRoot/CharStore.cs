@@ -2823,6 +2823,18 @@ public sealed partial class CharStore
 		}
 	}
 
+    // Native C6 identifies the role by both the supplied ID and exact name.
+    internal int? DeleteCharacterByIdentity(string accountId, int charId, string name)
+    {
+        lock (_gate)
+        {
+            if (PostgresUp || string.IsNullOrEmpty(name)) return null;
+            int index = _file.Characters.FindIndex(c => c.AccountId == accountId && c.Id == charId
+                && string.Equals(c.Name, name, StringComparison.Ordinal));
+            return SaveRosterRemoval(index) ? charId : null;
+        }
+    }
+
 	public int? DeleteCharacterByName(string accountId, string name)
 	{
 		//IL_002a: Unknown result type (might be due to invalid IL or missing references)
