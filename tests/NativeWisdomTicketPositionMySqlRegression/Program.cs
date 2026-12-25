@@ -47,12 +47,17 @@ const long ticket=10314853,stones=10312874;
 const int originalGold=100000,legal=121,misplaced=10,stoneSlot=122;
 const uint dungeon=100000151;
 const int fatigueCost=8;
-Check(GuidanceItems.IsMaterial(ticket) && GuidanceItems.IsMaterial(stones) &&
-    CharStore.CategoryRange(ticket)==(121,176) && CharStore.CategoryRange(stones)==(121,176) &&
-    StoryEntry.At(78,0) is {Id:182,Level:96,Finished:12173} &&
-    StoryEntry.ForSelection(null,dungeon) is {Gate:182,Level:96,Fatigue:1,StartCost:8,DifficultyMask:3} door &&
-    door.Finished.SequenceEqual(new[]{12177u}),
-    "actual same-version ordinary Wisdom material classification and native WDM/DGN entry rules");
+var origin=StoryEntry.At(78,0);
+var nativeDoor=StoryEntry.ForSelection(null,dungeon);
+Console.WriteLine($"OBS original Wisdom metadata: ticket material={GuidanceItems.IsMaterial(ticket)} category={CharStore.CategoryRange(ticket)} stones material={GuidanceItems.IsMaterial(stones)} category={CharStore.CategoryRange(stones)} origin={JsonSerializer.Serialize(origin)} door={JsonSerializer.Serialize(nativeDoor)}");
+Check(GuidanceItems.IsMaterial(ticket) && GuidanceItems.IsMaterial(stones),
+    "actual same-version ordinary Wisdom ticket and stone material catalog");
+Check(CharStore.CategoryRange(ticket)==(121,176) && CharStore.CategoryRange(stones)==(121,176),
+    "actual authority classifies both Wisdom costs in the material bag");
+Check(origin is {Id:182,Level:96,Finished:12173} &&
+    nativeDoor is {Gate:182,Level:96,Fatigue:1,StartCost:8,DifficultyMask:3} &&
+    nativeDoor.Finished.SequenceEqual(new[]{12177u}),
+    "actual native WDM/DGN Wisdom entry rules and quest receipts");
 
 // Build a synthetic prerequisite receipt closure from the same
 // embedded original quest catalog, not guessed prerequisites or GM bypasses.
