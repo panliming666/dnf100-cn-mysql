@@ -152,6 +152,8 @@ public sealed partial class CharStore
         }
         else if(list==0)
         {
+            // Preserve the native legacy bag food compatibility only in legal supply cells.
+            if(item==24 && !AllowedBagPosition(row,item,slot))return null;
             var removal=PrepareBagRemoval(row,[(0u,slot,item,1L)],out inventory);
             if (removal==null) return null;
             root=removal;
