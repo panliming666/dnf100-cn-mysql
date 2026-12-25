@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   synthetic-mysql:
-    name: 原版三目标狩猎任务地图流程隔离回归
+    name: 原版3203专属迷宫三目标狩猎流程回归
     env:
       AUDIT_MODES: native-multitarget-hunt-route
     runs-on: ubuntu-latest

@@ -55,20 +55,30 @@ Check(hunt is not null && hunt.Targets is [
     {Dungeon:24,Monster:280,Count:7,Kind:1}],
     "actual native quest3203 three distinct monster targets and caps");
 Check(StoryEntry.At(40,4) is {Id:4,Finished:3194},"actual native entry gate40/4 and prior3194");
-uint[] maps=[58677,58678,58679,58680,58683];
-(byte X,byte Y)[] cells=[(0,3),(0,2),(1,2),(2,2),(2,1)];
+// Original quest-specific route, not the generic D24 free-dungeon map.
+// Source: epic-quest-layouts.json.gz (91ea24f9) and epic-quest-rooms.json.gz
+// (ef88fe9c), extended overlay (304a7bcd). The fifth room tests saturation.
+uint[] maps=[53393,53394,53395,53396,53397];
+(byte X,byte Y)[] cells=[(0,3),(1,3),(1,2),(1,1),(2,1)];
 int[][] expectedActors=[
-    [402,403,404,405,406,407],
-    [408,409,410,411,412,413,414,415,416,417,418,419],
-    [420,421,422,423,424,425,426],
-    [427,428,429,430,431,432,433,434],
-    [451,452,453,454,455,456]];
+    [402,403,404,405,406,407,408],
+    [409,410,411,412,413,414,415,416,417,418,419],
+    [420,421,422,423,424,425,426,427,428,429,430,431],
+    [432,433,434,435,436,437,438,439,440],
+    [441,442,443,444,445,446,447]];
 uint[][] expectedCodes=[
-    [260,260,260,260,260,260],
-    [272,262,272,263,263,271,271,262,260,260,260,260],
-    [271,272,271,272,271,280,280],
-    [271,603,272,263,263,603,272,271],
-    [280,280,280,280,280,280]];
+    [260,263,260,263,263,260,260],
+    [263,262,263,272,271,272,271,272,280,280,280],
+    [260,262,263,262,260,280,280,280,280,272,272,272],
+    [260,262,263,260,263,272,272,271,271],
+    [280,280,280,280,280,280,280]];
+var sourceLayout=SirocoQuestChain.ForQuest(quest);
+Check(sourceLayout is {Dungeon:24,First:53393,Boss:53399,Maze:1}&&
+    sourceLayout.Rooms.Select(r=>r.Id).SequenceEqual(new uint[]{53393,53394,53395,53396,53397,53398,53399})&&
+    sourceLayout.Rooms.Take(5).Select(r=>(r.X,r.Y)).SequenceEqual(cells)&&sourceLayout.Rooms.All(r=>!r.Layer),
+    "actual original quest-specific 3203 maze1 route and coordinates");
+Check(Packets.BaseRoomMonsters(53393).Any(a=>a.Item1==457&&a.Item2==2001)&&
+    Packets.IsExtendedFriend(53393,457),"original overlay passive actor457 not an enemy objective");
 for(int i=0;i<maps.Length;i++)
 {
     var source=Packets.BaseRoomMonsters(maps[i])
@@ -177,7 +187,8 @@ Check(Reply(selector,15)&&Has(selector,27),"actual C15 original dungeon selector
 var selection=new byte[25];BinaryPrimitives.WriteUInt32LittleEndian(selection,dungeon);
 var entered=Send(16,selection);
 Console.WriteLine($"OBS C16 phase={s.Phase} dungeon={s.DungeonId} map={s.MapId} routeQuest={s.ActiveDungeonRoute?.Quest} difficulty={s.DungeonDifficulty}");
-Check(Reply(entered,16)&&Has(entered,29)&&s.DungeonId==dungeon&&s.MapId==maps[0]&&s.DungeonDifficulty==0&&s.Phase=="DungeonSelect",
+Check(Reply(entered,16)&&Has(entered,29)&&s.DungeonId==dungeon&&s.MapId==maps[0]&&s.DungeonDifficulty==0&&s.Phase=="DungeonSelect"&&
+    s.ActiveDungeonRoute is {Quest:3203,Dungeon:24,First:53393,Maze:1},
     "actual C16 original route begins on confirmed source map; no alternate map is forced");
 int relevant=0,replays=0;
 for(int i=0;i<maps.Length;i++)
