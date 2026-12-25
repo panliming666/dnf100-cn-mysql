@@ -1,0 +1,196 @@
+name: 原版修复临时云端回归
+on:
+  push:
+    branches: ['ci/original-regression-20261224']
+    paths-ignore: ['.github/workflows/prune-*.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  original-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            100CN/02-开发源码/精灵的诗歌/src/FreshRoot
+            100CN/构建支持/离线包
+            100CN/02-开发源码/精灵的诗歌/服务端规则
+            100CN/02-开发源码/MOD管理核心/PVF合并
+            100CN/02-开发源码/RemoteTransport
+            tests
+            100CN/发行对照
+          sparse-checkout-cone-mode: true
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '10.0.405'
+      - name: Build production server
+        run: dotnet build '100CN/02-开发源码/精灵的诗歌/src/FreshRoot/FreshRoot.csproj' -c Release -m:1 /p:UseSharedCompilation=false
+      - name: Native charm
+        run: dotnet run --project tests/NativeCharmBagRegression -c Release
+      - name: Teleport consumable guard
+        run: dotnet run --project tests/TeleportConsumableGuardRegression -c Release
+      - name: GM batch delivery preflight
+        run: dotnet run --project tests/GmBatchDeliveryRegression -c Release
+      - name: GM own auction read-only
+        run: dotnet run --project tests/GmAuctionOwnRegression -c Release
+      - name: GM mailbox read-only history
+        run: dotnet run --project tests/GmMailboxHistoryRegression -c Release
+      - name: Battle pass period rollback guard
+        run: dotnet run --project tests/BattlePassPeriodRegression/BattlePassPeriodRegression.csproj -c Release
+      - name: Native binding decimal format
+        run: dotnet run --project tests/NativeBindingsRegression/NativeBindingsRegression.csproj -c Release
+      - name: Native nested gift classification
+        run: dotnet run --project tests/NativeNestedGiftRegression/NativeNestedGiftRegression.csproj -c Release
+      - name: Equipment disassembly and expert recovery
+        run: dotnet run --project tests/EquipmentDisassemblyRegression/EquipmentDisassemblyRegression.csproj -c Release
+      - name: Native raid admission and timers
+        run: dotnet run --project tests/NativeRaidAdmissionRegression/NativeRaidAdmissionRegression.csproj -c Release
+      - name: Story train ending layer
+        run: dotnet run --project tests/StoryTrainSettlementRegression/StoryTrainSettlementRegression.csproj -c Release
+      - name: Roger native material production
+        run: dotnet run --project tests/RogerProductionRegression/RogerProductionRegression.csproj -c Release
+      - name: Full equipment repair plan
+        run: dotnet run --project tests/FullRepairPlanRegression/FullRepairPlanRegression.csproj -c Release
+      - name: Native multi-target hunt progress
+        run: dotnet run --project tests/NativeHuntProgressRegression/NativeHuntProgressRegression.csproj -c Release
+      - name: Operation Hope clock rollback protection
+        run: dotnet run --project tests/HopeClockRegression/HopeClockRegression.csproj -c Release
+      - name: Daybreak clock rollback protection
+        run: dotnet run --project tests/DaybreakClockRegression/DaybreakClockRegression.csproj -c Release
+      - name: Raid song weekly clock rollback protection
+        run: dotnet run --project tests/RaidSongClockRegression/RaidSongClockRegression.csproj -c Release
+      - name: Sirocco Challenge clock rollback protection
+        run: dotnet run --project tests/SiroccoChallengeClockRegression/SiroccoChallengeClockRegression.csproj -c Release
+      - name: Ekern clock rollback protection
+        run: dotnet run --project tests/EkernClockRegression/EkernClockRegression.csproj -c Release
+      - name: Gitee login gift pure activity planning
+        run: dotnet run --project tests/GmLoginGiftPlanRegression/GmLoginGiftPlanRegression.csproj -c Release
+      - name: Native quest weapon skill gate
+        run: dotnet run --project tests/NativeWeaponSkillRegression/NativeWeaponSkillRegression.csproj -c Release
+      - name: Gitee teleport offline wire candidate
+        run: dotnet run --project tests/TeleportWireCandidateRegression/TeleportWireCandidateRegression.csproj -c Release
+      - name: Native pet sort plan only
+        run: dotnet run --project tests/NativePetSortPlanRegression/NativePetSortPlanRegression.csproj -c Release
+      - name: Native Vagabond offhand skill gate
+        run: dotnet run --project tests/NativeOffHandSkillRegression -c Release
+      - name: Native forge durability qualification
+        run: dotnet run --project tests/NativeForgeDurabilityRegression -c Release
+      - name: Native reinforcement durability qualification
+        run: dotnet run --project tests/NativeReinforcementDurabilityRegression -c Release
+      - name: Native amplification grade qualification
+        run: dotnet run --project tests/NativeAmplificationGradeRegression -c Release
+      - name: Native repair tool scene
+        run: dotnet run --project tests/NativeRepairToolSceneRegression -c Release
+      - name: GM internal mainline planning only
+        run: dotnet run --project tests/GmMainlinePreviewRegression -c Release
+      - name: Native amplification durability qualification
+        run: dotnet run --project tests/NativeAmplificationDurabilityRegression -c Release
+      - name: Build native daily collection period integration
+        run: dotnet build tests/NativeDailyCollectionPeriodMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
+      - name: Gitee named monster experience pure contract
+        run: dotnet run --project tests/GiteeNamedExperienceRegression -c Release
+      - name: Build native hunt count integration
+        run: dotnet build tests/NativeHuntCountMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
+      - name: Build native Roger legacy material integration
+        run: dotnet build tests/NativeRoger21LegalMaterialRegression -c Release -m:1 /p:UseSharedCompilation=false
+      - name: Existing skill master expiry pure regression
+        run: dotnet run --project tests/NativeSkillMasterExpiryRegression -c Release
+      - name: Native Kiri legal cubes
+        run: dotnet run --project tests/NativeKiriLegalCubesRegression -c Release
+      - name: Build native lost land collection eligibility integration
+        run: dotnet build tests/NativeLostLandCollectionEligibilityMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
+      - name: Native skill master cascade pure regression
+        run: dotnet run --project tests/NativeSkillMasterCascadeRegression -c Release
+      - name: Build native lost land doctor integration
+        run: dotnet build tests/NativeLostLandDoctorMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
+      - name: Build native storm navigation eligibility integration
+        run: dotnet build tests/NativeStormNavigationEligibilityMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
+      - name: Native expert fixed cubes pure regression
+        run: dotnet run --project tests/NativeExpertFixedCubesRegression -c Release
+      - name: Native Bobi pet growth pure regression
+        run: dotnet run --project tests/NativeBobiPetGrowthRegression -c Release
+      - name: Build native cinematic living integration
+        run: dotnet build tests/NativeCinematic3817LivingMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
+      - name: Native character creation pure regression
+        run: dotnet run --project tests/NativeCharacterCreationRegression -c Release
+      - name: Native character name oracle
+        run: dotnet run --project tests/NativeCharacterNameOracle -c Release
+      - name: Build native starter wear integration
+        run: dotnet build tests/NativeStarterWearMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
+      - name: Native name exhaustive controlled oracle
+        run: timeout 240s dotnet run --project tests/NativeNameExhaustiveOracle -c Release -- --exhaustive --emit-chunks
+      - name: Build native last character lifecycle integration
+        run: dotnet build tests/NativeLastCharacterRegression -c Release -m:1 /p:UseSharedCompilation=false
+      - name: Build native ordinary repair target regression
+        run: dotnet build tests/NativeOrdinaryRepairTargetMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
+      - name: Build native Black Crow solo skill reset integration
+        run: dotnet build tests/NativeBlackCrowSoloSkillResetMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
+      - name: Build native ordinary full repair target integration
+        run: dotnet build tests/NativeOrdinaryFullRepairTargetMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
+      - name: Story and other existing DB-free contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet build tests/FullFeatureRegression -c Release -m:1 /p:UseSharedCompilation=false
+          for flag in --story-object-contract --story-room-return-contract --story-boss-settlement-contract --hope-entry-contract --battlepass-visit-contract; do
+            dotnet run --no-build --project tests/FullFeatureRegression -c Release -- "$flag"
+          done
+          dotnet run --project tests/StoryDummyRegression -c Release
+          dotnet run --project tests/StoryElevatorRegression -c Release
+          dotnet run --project tests/SeriaShopRegression -c Release
+
+  local-gm-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /100CN/Directory.Build.props
+            /100CN/Directory.Build.targets
+            /100CN/NuGet.Config
+            /100CN/global.json
+            /100CN/构建支持/离线包/
+            /100CN/02-开发源码/100CN启动器/*.cs
+            /100CN/02-开发源码/100CN启动器/*.csproj
+            /100CN/02-开发源码/100CN启动器/启动器.ico
+            /100CN/02-开发源码/100CN启动器/活动周期.json
+            /100CN/02-开发源码/100CN启动器/界面/GM管理.html
+            /100CN/02-开发源码/100CN启动器/界面/GM管理.js
+            /100CN/02-开发源码/100CN启动器/界面/GM操作.js
+            /100CN/02-开发源码/100CN启动器/界面/GM个人查询.js
+            /100CN/02-开发源码/100CN启动器/界面/GM角色筛选.js
+            /100CN/02-开发源码/100CN启动器/界面/GM拓展.css
+            /100CN/02-开发源码/MOD管理核心/*.cs
+            /100CN/02-开发源码/RemoteTransport/*.cs
+            /tests/GmPersonalReadUiRegression/
+            /tests/GmRoleFilterUiRegression/
+            /100CN/02-开发源码/精灵的诗歌/src/FreshRoot/RemoteGm/
+            /tests/RemoteGmInventoryRegression/run.cjs
+            /tests/RemoteGmInventoryRegression/package.json
+            /tests/RemoteGmInventoryRegression/package-lock.json
+          sparse-checkout-cone-mode: false
+      - name: Real launcher JavaScript with synthetic WebView
+        run: |
+          node --version
+          npm ci --ignore-scripts --no-audit --no-fund --prefix tests/RemoteGmInventoryRegression
+          node tests/GmPersonalReadUiRegression/run.cjs
+          node tests/GmRoleFilterUiRegression/run.cjs
+          npm test --prefix tests/RemoteGmInventoryRegression
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '10.0.405'
+      - name: Compile launcher source only, no embedded resources or launch
+        shell: bash
+        run: |
+          set -euo pipefail
+          project='100CN/02-开发源码/100CN启动器/100CN启动器.csproj'
+          dotnet restore "$project" --source "$PWD/100CN/构建支持/离线包" --source https://api.nuget.org/v3/index.json /p:EnableWindowsTargeting=true /p:DesignTimeBuild=true
+          dotnet build "$project" --no-restore -c Release -m:1 /p:EnableWindowsTargeting=true /p:DesignTimeBuild=true /p:SkipCompilerExecution=false /p:UseSharedCompilation=false
+          test -s '100CN/02-开发源码/100CN启动器/bin/Release/net10.0-windows/100CN启动器.dll'
