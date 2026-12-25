@@ -44,7 +44,7 @@ public sealed partial class CharStore
         string state=WithRest(row,0);
         return CommitService(row,at,current=>
             current.FreeStaminaUntil<=at.ToUnixTimeSeconds() || current.StaminaUsed is <0 or >=10 ? null :
-            new(current with {StaminaUsed=current.StaminaUsed+1},state),requireCurrentDay:true);
+            new(current with {StaminaUsed=current.StaminaUsed+1},state));
     }
 
 }

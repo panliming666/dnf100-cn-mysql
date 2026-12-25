@@ -35,16 +35,13 @@ public sealed partial class CharStore
     // Caller plans against one locked account. This also covers a different
     // character using the last remaining daily charge at the same time.
     private CharRow? CommitService(CharRow row,DateTimeOffset at,Func<DevilService,ServiceEdit?> plan,
-        bool termsOnly=false,bool requireCurrentDay=false)
+        bool termsOnly=false)
     {
         string account=row.AccountId, day=FatigueDay(at);
-        // Only operations whose original receipt belongs to the actual current
-        // service day opt in. Other callers retain their captured-time rules.
-        bool SameDay()=>!requireCurrentDay || day==FatigueDay(DateTimeOffset.UtcNow);
         ServiceEdit? Edit(DevilService? prior)
         {
             var current=(prior??new DevilService(day)).Today(day);
-            if (!SameDay() || current.Day!=day || current.Repairs is <0 or >6 || current.JarLimit is <8 or >30 ||
+            if (current.Day!=day || current.Repairs is <0 or >6 || current.JarLimit is <8 or >30 ||
                 current.Jars<0 || current.Jars>current.JarLimit) return null;
             var next=plan(current);
             if (next==null) return null;
@@ -62,7 +59,6 @@ public sealed partial class CharStore
                 next.Characters[index]=changed;
                 if (edit.Terms!=new DevilService(day) || _file.DevilServices.ContainsKey(account))
                     next.DevilServices=new(_file.DevilServices) { [account]=edit.Terms };
-                if(!SameDay()) return null;
                 try { SaveFile(next); return changed; }
                 catch (Exception) { return null; }
             }
@@ -101,7 +97,6 @@ public sealed partial class CharStore
                 save.Parameters.AddWithValue("b",JsonSerializer.SerializeToUtf8Bytes(edit.Terms));
                 save.ExecuteNonQuery();
             }
-            if(!SameDay()) return null;
             tx.Commit();
             return row with {StateJson=edit.State};
         }
