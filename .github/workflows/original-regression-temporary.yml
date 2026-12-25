@@ -136,6 +136,8 @@ jobs:
         run: dotnet run --project tests/NativeAlbertCollectionCountRegression -c Release
       - name: Original equipment quality projection read-only regression
         run: dotnet run --project tests/NativeEquipmentQualityProjectionRegression -c Release
+      - name: Original pet appearance projection read-only regression
+        run: dotnet run --project tests/NativePetAppearanceProjectionRegression -c Release
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |
