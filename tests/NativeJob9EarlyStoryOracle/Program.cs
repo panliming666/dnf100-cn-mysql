@@ -220,7 +220,7 @@ List<Frame> Send(ushort op,byte[] body)
      var observation=new{label,world=WorldRevision(),accountAdventureNormalized=normalized,
          challengeToken=reopened.AdventureChallengeToken(account),challenges,
          teamProgress=reopened.AdventureFor(account),sessionAdventure=player.Adventure,
-         battlePassEnabled=Activities.Enabled(2520),
+         battlePassEnabled=game.Activities.Enabled(2520),
          rewardGrade=player.Perks.HasRewardGrade,blackDiamond=player.Perks.BlackDiamond,
          cardGold,player.FreeCardIndex,player.FreeCardClaimed,
          roleGold=CharStore.GetGold(Durable()!),roleExp=CharStore.GetExp(Durable()!)};
