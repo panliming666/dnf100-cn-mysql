@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using FreshRoot;
 using MySqlConnector;
@@ -234,8 +235,31 @@ long ItemCount(CharRow row,long item)=>CharStore.GetInventory(row).Where(x=>x.It
 long WorldRevision()
 {
     using var conn=new MySqlConnection(connection);conn.Open();
-    using var cmd=new MySqlCommand("SELECT revision FROM cn100_world",conn);
+    using var cmd=new MySqlCommand("SELECT revision FROM cn100_world WHERE singleton=1",conn);
     return Convert.ToInt64(cmd.ExecuteScalar());
+}
+string RawRole()
+{
+    using var conn=new MySqlConnection(connection);conn.Open();
+    using var cmd=new MySqlCommand("SELECT snapshot_json FROM cn100_characters WHERE character_id=@id AND account_id=@account",conn);
+    cmd.Parameters.AddWithValue("@id",character);cmd.Parameters.AddWithValue("@account",account);
+    return (string)cmd.ExecuteScalar()!;
+}
+uint[] RawAccepted(string raw)
+{
+    var role=JsonSerializer.Deserialize<CharRow>(raw)!;
+    using var state=JsonDocument.Parse(role.StateJson);
+    return state.RootElement.TryGetProperty("accepted_quests",out var arr)
+        ? arr.EnumerateArray().Select(v=>v.GetUInt32()).ToArray() : [];
+}
+bool SameExceptAccepted(string before,string after)
+{
+    var old=JsonSerializer.Deserialize<CharRow>(before)!;
+    var next=JsonSerializer.Deserialize<CharRow>(after)!;
+    var oldState=JsonNode.Parse(old.StateJson)!.AsObject();
+    var nextState=JsonNode.Parse(next.StateJson)!.AsObject();
+    oldState.Remove("accepted_quests");nextState.Remove("accepted_quests");
+    return old==(next with {StateJson=old.StateJson})&&JsonNode.DeepEquals(oldState,nextState);
 }
 // The original C36 reports coordinates and area. This is a server-only
 // synthetic area transition, not an assertion about physical map portals.
@@ -249,16 +273,30 @@ List<Frame> Area(byte area)
     return Send(36,body);
 }
 byte[] selection=new byte[25];BitConverter.GetBytes(storyDungeon).CopyTo(selection,0);
+string beforeAcceptanceRaw=RawRole();
+long beforeAcceptanceRev=WorldRevision();
+Check(RawAccepted(beforeAcceptanceRaw).Length==0,"direct MySQL tutorial handoff raw accepted list empty");
 var lockedNext=Quest(31,nextQuest);
-Check(Denied(lockedNext,31)&&Durable()==tutorialHandoff,"before 3145, native next quest4873 cannot be accepted");
+Check(Denied(lockedNext,31)&&Durable()==tutorialHandoff&&RawRole()==beforeAcceptanceRaw&&
+    WorldRevision()==beforeAcceptanceRev,"before 3145, native next quest4873 cannot be accepted or write");
 var accepted=Quest(31,quest);
 var acceptedRole=Durable()!;
-Check(Reply(accepted,31)&&CharStore.GetAcceptedQuests(acceptedRole).Contains(quest)&&
+string acceptedRaw=RawRole();long acceptedRev=WorldRevision();
+Check(Reply(accepted,31)&&CharStore.GetAcceptedQuests(acceptedRole).SequenceEqual(new[]{quest})&&
+    RawAccepted(acceptedRaw).SequenceEqual(new[]{quest})&&
     !CharStore.GetCompletedQuests(acceptedRole).Contains(quest)&&CharStore.QuestRemaining(acceptedRole,quest)>0&&
-    SirocoQuestChain.ForDungeon(storyDungeon,CharStore.GetAcceptedQuests(acceptedRole),acceptedRole)?.Quest==quest,
-    "actual C31 records eligible first quest and selects original story route");
+    SirocoQuestChain.ForDungeon(storyDungeon,CharStore.GetAcceptedQuests(acceptedRole),acceptedRole)?.Quest==quest&&
+    SameExceptAccepted(beforeAcceptanceRaw,acceptedRaw)&&acceptedRev==beforeAcceptanceRev+1,
+    "actual C31 records exactly raw [3145], all other role scalars and assets unchanged and one world revision");
+Console.WriteLine($"OBS C31 first raw=[{string.Join(",",RawAccepted(acceptedRaw))}] world={beforeAcceptanceRev}->{acceptedRev} XP={CharStore.GetExp(acceptedRole)} gold={CharStore.GetGold(acceptedRole)}");
+var repeatAcceptance=Quest(31,quest);
+Check(Reply(repeatAcceptance,31)&&Durable()==acceptedRole&&RawRole()==acceptedRaw&&
+    WorldRevision()==acceptedRev&&CharStore.GetAcceptedQuests(Durable()!).SequenceEqual(new[]{quest}),
+    "actual repeated active C31 original success without second durable write or award");
+Console.WriteLine($"OBS C31 replay raw=[{string.Join(",",RawAccepted(RawRole()))}] world={acceptedRev}->{WorldRevision()}");
 var premature=Quest(34,quest);
-Check(Denied(premature,34)&&Durable()==acceptedRole,"incomplete 3145 C34 cannot award quest");
+Check(Denied(premature,34)&&Durable()==acceptedRole&&RawRole()==acceptedRaw&&WorldRevision()==acceptedRev,
+    "incomplete 3145 C34 cannot award quest or write");
 var wrongGate=Area(0);
 Check(player.Phase=="Town"&&player.Town==38&&player.Area==0&&Has(wrongGate,23),"C36 genuine town area0 selection");
 var beforeWrong=Durable()!;
@@ -279,9 +317,10 @@ int storyKills=0,storyClearNotices=0;
 for(int i=0;i<storyMaps.Length;i++)
 {
     uint map=storyMaps[i];
-    Check(player.MapId==map&&player.Phase==(i==0?"DungeonSelect":"Dungeon"),"native story room arrival "+map);
+    Check(player.MapId==map&&player.Phase=="DungeonSelect","native story room arrival awaiting C37 "+map);
     var loaded=Send(37,[]);
-    Check(Reply(loaded,37)&&Has(loaded,30)&&player.Phase=="Dungeon"&&!player.SettlementStarted,
+    Check(Reply(loaded,37)&&loaded.Any(f=>f.Class==0&&f.Op==30&&f.Body.SequenceEqual(new byte[5]))&&
+        player.Phase=="Dungeon"&&!player.SettlementStarted,
         "native story C37 confirmed load "+map);
     foreach(int actor in storyActors[i])
     {
@@ -304,8 +343,11 @@ for(int i=0;i<storyMaps.Length;i++)
     if(i==storyMaps.Length-1)break;
     var move=new byte[64];move[0]=storyCells[i+1].X;move[1]=storyCells[i+1].Y;
     var moved=Send(45,move);
-    Check(Reply(moved,45)&&Has(moved,29)&&player.MapId==storyMaps[i+1],
-        "native C45 adjacent original story route "+storyMaps[i+1]);
+    Check(Reply(moved,45)&&moved.Any(f=>f.Class==0&&f.Op==29&&f.Body.Length>=23&&
+        f.Body[0]==storyCells[i+1].X&&f.Body[1]==storyCells[i+1].Y&&f.Body[13]==1&&
+        BitConverter.ToUInt32(f.Body,14)==storyMaps[i+1])&&player.MapId==storyMaps[i+1]&&
+        player.Phase=="DungeonSelect",
+        "native C45 adjacent original story route and first-load N29 "+storyMaps[i+1]);
 }
 var bossCleared=Durable()!;
 Check(storyKills==28&&storyClearNotices==1&&player.SettlementStarted&&player.Op31Sent&&
