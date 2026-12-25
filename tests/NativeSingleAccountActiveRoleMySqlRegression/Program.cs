@@ -28,7 +28,7 @@ using(var preflight=new MySqlConnection(connection))
     if(Convert.ToInt64(empty.ExecuteScalar())!=0)
         throw new InvalidOperationException("Audit schema must be freshly created and empty.");
 }
-string output=Path.GetFullPath(Path.Combine("artifacts","native-account-fixed-live-sessions-audit",db.Database));
+string output=Path.GetFullPath(Path.Combine("artifacts","native-single-account-active-role-audit",db.Database));
 Directory.CreateDirectory(output);
 var log=new FileLog(output);
 CharStore.InitializeMySql(cfg);
@@ -43,12 +43,6 @@ void Check(bool value,string label)
 Check(store.Backend=="mysql" && store.Counts()==(0,0),"fresh dedicated MySQL world");
 
 
-int defects=0;
-void Expect(bool value,string label)
-{
-    if(value){checks++;Console.WriteLine("PASS "+label);}
-    else{defects++;Console.WriteLine("RED "+label);}
-}
 const string account="fixedonlineqa",foreign="fixedonlineforeign";
 const long ordinary=3166;
 long[] ids=[3033,3034,3035,3036,3037,3262,10100115,10100116,10099773,10099774,10099775,10158124];
@@ -205,111 +199,93 @@ bool WirePurchase(List<Frame> frames,CharRow after,uint item)
         WireDelta(frames,367,Held(after,3037)==0?uint.MaxValue:3037,Held(after,3037));
 }
 
-// Separate verified live sessions, same owner but different owned characters.
+// Two independently verified connections may hold rosters, but only
+// one role from the same account may enter the game at a time.
 Login(a,account,"020000000001");var initA=Select(a,1);
-Login(b,account,"020000000002");var initB=Select(b,2);
+Login(b,account,"020000000002");
 Login(c,foreign,"020000000003");var initC=Select(c,3);
-Check(Live(a)&&Live(b)&&Live(c)&&a.Selected!.Id==1&&b.Selected!.Id==2,
-    "actual original login and C4 permit both same-account distinct roles active simultaneously");
-Check(WirePool(initA,shared)&&WirePool(initB,shared)&&WirePool(initC,outside),
-    "initial original N13 rows are correct for both same-account roles and foreign owner");
+Check(Live(a)&&Live(c)&&!Live(b)&&game.IsOnline(1)&&!game.IsOnline(2)&&game.IsOnline(3)&&
+    WirePool(initA,shared)&&WirePool(initC,outside),
+    "first same-account role and independent owner online with exact original N13 pools");
 Drain(a);Drain(b);Drain(c);
-var initialCargo=store.AccountCargoSnapshot(account);
-string foreignBefore=RawRole(3);
+int bIndex=b.Roster.FindIndex(row=>row.Id==2);
+Check(bIndex>=0,"second verified roster contains its own sibling");
+var aBefore=a.Selected;var outsideBefore=c.Selected;
+string deniedBefore=Fingerprint();
+var rejected=Send(b,4,BitConverter.GetBytes((ushort)bIndex));
+bool Denied4(List<Frame> frames)=>frames.Any(f=>f.Class==1&&f.Op==4&&f.Body.SequenceEqual(Packets.Fail(20)));
+Check(Denied4(rejected)&&!Ack(rejected,4)&&b.Selected==null&&!Live(b)&&
+    Live(a)&&a.Selected==aBefore&&game.IsOnline(1)&&!game.IsOnline(2)&&
+    Live(c)&&c.Selected==outsideBefore&&Fingerprint()==deniedBefore,
+    "second authenticated same-account C4 rejected before any role/world write or active-session change");
+var forbidden=Send(b,21,Request(3033));
+Check(!Ack(forbidden,21)&&Fingerprint()==deniedBefore&&!Live(b)&&Live(a),
+    "rejected connection cannot use its owned roster or shared balance without a live selected role");
+Send(b,8,[]);
+deniedBefore=Fingerprint();
+var rejectedAgain=Send(b,4,BitConverter.GetBytes((ushort)b.Roster.FindIndex(row=>row.Id==2)));
+Check(Denied4(rejectedAgain)&&Fingerprint()==deniedBefore&&!Live(b)&&Live(a)&&game.IsOnline(1),
+    "fresh C8 and repeated selection cannot bypass account ownership");
+var originalCargo=store.AccountCargoSnapshot(account);string foreignRaw=RawRole(3);
 var paidA=Send(a,21,Request(3033));
 shared[4]-=5;shared[0]++;
 Check(Ack(paidA,21)&&WirePurchase(paidA,Durable(1),3033)&&PoolBoth(shared)&&Ordinary(),
-    "A real C21 updates shared source/output and durable both-role pool once");
-var bUpdate=Drain(b);var outsiderAfterA=Drain(c);
-bool bDelta=WireDelta(bUpdate,367,3037,shared[4])&&WireDelta(bUpdate,363,3033,shared[0]);
-bool bView=b.Selected!=null&&ReadPool(b.Selected).SequenceEqual(shared);
-Expect(bView,"B still-live character snapshot reflects A committed account pool");
-Expect(bDelta,"B still-live original N14 source and output rows reflect A purchase");
-Check(!outsiderAfterA.Any(f=>f.Class==0&&f.Op==14&&f.Body.Length>=5&&BitConverter.ToUInt16(f.Body,3) is >=363 and <=374)&&
-    RawRole(3)==foreignBefore&&ReadPool(Durable(3)).SequenceEqual(outside),
-    "foreign live owner receives no fixed balance notification and raw role unchanged");
-Console.WriteLine($"OBS after A BView={bView} BDelta={bDelta} live={Live(b)} DBclear={Held(Durable(2),3037)}");
-long beforeB=Revision();string beforeBState=Fingerprint();
-var paidB=Send(b,21,Request(3034));
-var durableB=Durable(2);
-bool acceptedB=Ack(paidB,21);
-shared[4]-=5;shared[1]++;
-Expect(acceptedB&&WirePurchase(paidB,durableB,3034)&&PoolBoth(shared)&&Revision()>beforeB,
-    "B next legitimate C21 spends current shared balance without leaving/reselecting");
-if(!acceptedB)Check(paidB.Any(f=>f.Class==1&&f.Op==21&&f.Body.SequenceEqual(new byte[]{0,4,0}))&&
-    Fingerprint()==beforeBState,"observed stale live B refusal has no durable mutation");
-var aUpdate=Drain(a);
-Expect(acceptedB&&a.Selected!=null&&ReadPool(a.Selected).SequenceEqual(shared)&&
-    WireDelta(aUpdate,367,3037,shared[4])&&WireDelta(aUpdate,364,3034,shared[1]),
-    "still-live A projects actual B commit and exact original N14 rows");
-Console.WriteLine($"OBS B C21 success={acceptedB} DBclear={Held(Durable(2),3037)} revision={beforeB}->{Revision()}");
-Check(Live(a)&&Live(b)&&Live(c)&&Ordinary()&&RawRole(3)==foreignBefore&&
-    ReadPool(Durable(3)).SequenceEqual(outside)&&JsonNode.DeepEquals(initialCargo,Reload().AccountCargoSnapshot(account)),
-    "all sessions remain individually authorized; ordinary wallet/material and foreign/account cargo controls preserved");
-if(acceptedB)
-{
-    var last=Send(a,21,Request(3035));shared[4]-=5;shared[2]++;
-    Expect(Ack(last,21)&&WirePurchase(last,Durable(1),3035)&&PoolBoth(shared),
-        "A next legitimate C21 exhausts shared source once");
-    var lastB=Drain(b);
-    Expect(WireDelta(lastB,367,uint.MaxValue,0)&&WireDelta(lastB,365,3035,shared[2]),
-        "live B receives original MAX/zero depleted slot and exact reward row");
-    string empty=Fingerprint();var denied=Send(b,21,Request(3036));
-    Check(!Ack(denied,21)&&Fingerprint()==empty,"live sibling cannot spend exhausted shared pool");
-}
-var expected=ReadPool(Durable(2));
-Send(b,7,[]);Send(b,8,[]);
-var reselected=Select(b,2);
-Check(WirePool(reselected,expected)&&Live(a)&&Live(b),
-    "actual reselection still returns authoritative exact N13, independent sibling remains live");
-if(acceptedB)
-{
-    // Genuine same-balance ABA through the production add/remove entry
-    // points. Neither is a fabricated raw write or a replayed client plan.
-    Drain(a);Drain(b);Drain(c);
-    var stale=b.Selected!;
-    var added=store.AddInventoryItem(account,1,3037,2);
-    var removed=store.RemoveInventoryItem(account,1,3037,2);
-    Check(added.Row!=null&&removed.Ok&&Held(Durable(1),3037)==0&&
-        stale.FixedMaterialRevision!=Durable(2).FixedMaterialRevision&&
-        ReadPool(stale).SequenceEqual(ReadPool(Durable(2))),
-        "actual out-of-band shared balance ABA restores same numeric value at higher authority version");
-    string aba=Fingerprint();
-    var emptyAfterAba=Send(b,21,Request(3036));var updateAbaA=Drain(a);
-    Check(!Ack(emptyAfterAba,21)&&Fingerprint()==aba&&b.Selected!.FixedMaterialRevision==Durable(2).FixedMaterialRevision&&
-        a.Selected!.FixedMaterialRevision==Durable(1).FixedMaterialRevision&&
-        !emptyAfterAba.Concat(updateAbaA).Any(f=>f.Class==0&&f.Op==14&&f.Body.Length>=5&&
-            BitConverter.ToUInt16(f.Body,3) is >=363 and <=374),
-        "valid live ABA refreshes only authority version, emits no redundant fixed-row delta, refusal remains zero-write");
+    "only active A can execute original shared C21, sibling durable view follows account pool");
+Check(!Drain(b).Any(f=>f.Class==0&&f.Op==14&&f.Body.Length>=5&&BitConverter.ToUInt16(f.Body,3) is >=363 and <=374)&&
+    !Drain(c).Any(f=>f.Class==0&&f.Op==14&&f.Body.Length>=5&&BitConverter.ToUInt16(f.Body,3) is >=363 and <=374)&&
+    RawRole(3)==foreignRaw&&ReadPool(Durable(3)).SequenceEqual(outside),
+    "no shared balance notification to rejected connection or foreign owner");
+var returnedA=Send(a,7,[]);
+Check(Ack(returnedA,7)&&a.Selected==null&&!Live(a)&&!game.IsOnline(1)&&!game.IsOnline(2),
+    "normal original C7 releases first account active role");
+Send(b,8,[]);var initB=Select(b,2);
+Check(Live(b)&&!Live(a)&&game.IsOnline(2)&&!game.IsOnline(1)&&WirePool(initB,shared),
+    "second authenticated connection may select its different sibling only after original release, exact N13 reads earned balance");
+var paidB=Send(b,21,Request(3034));shared[4]-=5;shared[1]++;
+Check(Ack(paidB,21)&&WirePurchase(paidB,Durable(2),3034)&&PoolBoth(shared)&&Ordinary(),
+    "now legitimate B consumption commits to same account pool exactly once");
+Send(a,8,[]);string aRetry=Fingerprint();
+var oldReconnect=Send(a,4,BitConverter.GetBytes((ushort)a.Roster.FindIndex(r=>r.Id==1)));
+Check(Denied4(oldReconnect)&&Fingerprint()==aRetry&&!Live(a)&&Live(b)&&game.IsOnline(2),
+    "formerly released older connection cannot reclaim account while newer sibling active");
+Check(Ack(Send(b,7,[]),7)&&!Live(b)&&!game.IsOnline(2),"newer connection can release through original C7");
+Send(b,8,[]);var nextSameSession=Select(b,1);
+Check(Live(b)&&game.IsOnline(1)&&!game.IsOnline(2)&&WirePool(nextSameSession,shared),
+    "normal same-session C7/C8/C4 switch to other role remains valid and shares exact pool");
+var unregister=typeof(GameServer).GetMethod("UnregisterOnline",instance)!;
+string lateBefore=Fingerprint();
+int[] lateRemoved=(int[])unregister.Invoke(game,[a])!;
+Check(lateRemoved.Length==0&&Fingerprint()==lateBefore&&Live(b)&&game.IsOnline(1)&&!game.IsOnline(2),
+    "actual late old-session disconnect cleanup cannot remove newer session now owning the identical role ID");
+var last=Send(b,21,Request(3035));shared[4]-=5;shared[2]++;
+Check(Ack(last,21)&&WirePurchase(last,Durable(1),3035)&&PoolBoth(shared)&&WireDelta(last,367,uint.MaxValue,0),
+    "legitimately switched active role consumes last shared crystals once and emits original zero row");
+string empty=Fingerprint();var noStock=Send(b,21,Request(3036));
+Check(!Ack(noStock,21)&&Fingerprint()==empty,"depleted original shared balance cannot be spent twice");
+Check(Ack(Send(b,7,[]),7)&&!Live(b)&&!game.IsOnline(1),"release before simultaneous new login selection");
 
-    Check(store.AddInventoryItem(account,1,3037,10).Row!=null,"actual external native grant provides ten current shared crystals");
-    var refillPay=Send(a,21,Request(3036));
-    Check(Ack(refillPay,21)&&Held(Durable(2),3037)==5&&Held(b.Selected!,3037)==5,
-        "pre-command refresh handles actual external credit, sibling observes resulting positive shared payment");
-    Drain(a);Drain(b);Drain(c);
-    var priorLive=b.Selected!;
-    long ownBefore=Held(priorLive,ordinary);
-    Check(store.AddInventoryItem(account,2,ordinary,1).Row!=null&&
-        store.AddInventoryItem(account,1,3037,5).Row!=null&&
-        Held(Durable(2),ordinary)==ownBefore+1&&Held(Durable(2),3037)==10&&Held(priorLive,3037)==5,
-        "genuine external ordinary-role write plus later shared credit creates incompatible stale live projection with spendable old stock");
-    string dirty=Fingerprint();
-    var dirtyPay=Send(b,21,Request(3033));
-    Check(!Ack(dirtyPay,21)&&Fingerprint()==dirty&&b.Selected==priorLive&&
-        Held(Durable(2),ordinary)==ownBefore+1&&Held(Durable(2),3037)==10&&
-        !dirtyPay.Any(f=>f.Class==0&&f.Op==14&&f.Body.Length>=5&&
-            BitConverter.ToUInt16(f.Body,3) is >=363 and <=374),
-        "incompatible stale ordinary role cannot be overwritten or silently rebased into a purchase; original CAS remains nonwriting");
-    Send(b,7,[]);Send(b,8,[]);
-    var recovered=Select(b,2);
-    Check(WirePool(recovered,ReadPool(Durable(2)))&&Held(b.Selected!,ordinary)==ownBefore+1&&Held(b.Selected!,3037)==10,
-        "normal real reselection reads durable nonshared and shared changes after safe refusal");
-    var freshPay=Send(b,21,Request(3033));
-    Check(Ack(freshPay,21)&&WirePurchase(freshPay,Durable(2),3033)&&Held(Durable(2),3037)==5&&
-        Held(Durable(1),3037)==5&&Held(Durable(2),ordinary)==ownBefore+1&&
-        RawRole(3)==foreignBefore&&ReadPool(Durable(3)).SequenceEqual(outside),
-        "reselected correct authoritative role may purchase exactly once, unrelated ordinary grant and foreign account preserved");
-}
-Console.WriteLine($"Native live same-account materials MySQL: {checks} passed; {defects} failed expectations.");
-if(defects!=0)throw new InvalidOperationException("FAIL original shared live-session projection contract");
+using var memD=new MemoryStream();using var memE=new MemoryStream();
+var d=Session(memD);var e=Session(memE);
+Login(d,account,"020000000004");Login(e,account,"020000000005");
+int indexD=d.Roster.FindIndex(r=>r.Id==1),indexE=e.Roster.FindIndex(r=>r.Id==2);
+List<Frame>? resultD=null,resultE=null;
+Parallel.Invoke(()=>resultD=Send(d,4,BitConverter.GetBytes((ushort)indexD)),
+                ()=>resultE=Send(e,4,BitConverter.GetBytes((ushort)indexE)));
+Check(resultD!=null&&resultE!=null&&Ack(resultD,4)!=Ack(resultE,4)&&
+    (Ack(resultD,4)?Denied4(resultE):Denied4(resultD))&&Live(d)!=Live(e)&&
+    game.IsOnline(1)!=game.IsOnline(2)&&Live(c)&&game.IsOnline(3),
+    "actual simultaneous authenticated C4 selects exactly one same-account winner; independent owner unaffected");
+var winner=Live(d)?d:e;var loser=Live(d)?e:d;
+var winnersFrames=Live(d)?resultD!:resultE!;
+Check(loser.Selected==null&&WirePool(winnersFrames,shared)&&PoolBoth(shared)&&Ordinary()&&
+    RawRole(3)==foreignRaw&&ReadPool(Durable(3)).SequenceEqual(outside)&&
+    JsonNode.DeepEquals(originalCargo,Reload().AccountCargoSnapshot(account)),
+    "one winner has exact current pool, rejected role remains unselected and all ordinary/foreign/cargo assets preserved");
+string staleLoser=Fingerprint();
+int[] noRelease=(int[])unregister.Invoke(game,[loser])!;
+Check(noRelease.Length==0&&Fingerprint()==staleLoser&&Live(winner),
+    "rejected simultaneous connection disconnect cannot release active winner");
+Check(Ack(Send(winner,7,[]),7)&&!game.IsOnline(1)&&!game.IsOnline(2)&&Live(c)&&store.ValidateDb().Ok,
+    "winning session normal release completes cleanly; independent owner remains online and MySQL validates");
+Console.WriteLine($"Native single account active role MySQL: {checks} actual assertions passed.");
 internal sealed record Frame(byte Class,ushort Op,byte[] Body);
