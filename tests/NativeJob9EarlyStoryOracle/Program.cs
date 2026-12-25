@@ -203,11 +203,27 @@ List<Frame> Send(ushort op,byte[] body)
      settlementObservations.Add(observation);
      Console.WriteLine("OBS native story wire "+JsonSerializer.Serialize(observation));
  }
+ // Read only this fixture's synthetic AdventureAccounts member. Never
+ // select the full world document, account records, or unrelated members.
+ (long Revision,string Presence,JsonElement? Value) ReadSyntheticAdventure()
+ {
+     using var conn=new MySqlConnection(connection);conn.Open();
+     using var cmd=new MySqlCommand("SELECT revision,JSON_EXTRACT(globals_json,@ownerAdventurePath) FROM cn100_world WHERE singleton=1",conn);
+     cmd.Parameters.AddWithValue("@ownerAdventurePath","$.AdventureAccounts."+JsonSerializer.Serialize(account));
+     using var reader=cmd.ExecuteReader();
+     if(!reader.Read())throw new InvalidDataException("missing synthetic native world");
+     long revision=reader.GetInt64(0);
+     if(reader.IsDBNull(1))return (revision,"SQL-null-or-missing",null);
+     using var raw=JsonDocument.Parse(reader.GetString(1));
+     return (revision,raw.RootElement.ValueKind==JsonValueKind.Null?"JSON-null":
+         raw.RootElement.ValueKind==JsonValueKind.Object?"JSON-object":"JSON-other",raw.RootElement.Clone());
+ }
  void ObserveStoryState(string label)
  {
      // Fresh store reload, read-only AdventureFor/token/Challenges(false).
      // AdventureData itself applies service-week/month projections, so it is
      // separately named as normalized data, not claimed raw SQL state.
+     var rawBefore=ReadSyntheticAdventure();
      var reopened=new CharStore(cfg,log,output);
      var committedRole=reopened.FindCharacter(character)!;
      var dataMethod=typeof(CharStore).GetMethod("AdventureData",Flags)!;
@@ -218,7 +234,17 @@ List<Frame> Send(ushort op,byte[] body)
      var round=player.CardRound;
      int member=round==null?-1:Array.IndexOf(round.Members,player);
      uint? cardGold=member>=0&&round!.Gold.TryGetValue(member,out uint draw)?draw:null;
-     var observation=new{label,world=WorldRevision(),accountAdventureNormalized=normalized,
+     var rawAfter=ReadSyntheticAdventure();
+     string[] rawFields=rawAfter.Value is {ValueKind:JsonValueKind.Object} rawObject
+         ?rawObject.EnumerateObject().Select(x=>x.Name).Order().ToArray():[];
+     string[] normalizedFields=normalized.EnumerateObject().Select(x=>x.Name).Order().ToArray();
+     var observation=new{label,world=WorldRevision(),
+         rawAdventureSql=new{rawAfter.Revision,rawAfter.Presence,rawAfter.Value,
+             rawFields,rawFieldCount=rawFields.Length,unknownFields=rawFields.Except(normalizedFields).ToArray(),
+             missingFields=normalizedFields.Except(rawFields).ToArray(),
+             stableAcrossRead=rawBefore.Revision==rawAfter.Revision&&rawBefore.Presence==rawAfter.Presence&&
+                 rawBefore.Value?.GetRawText()==rawAfter.Value?.GetRawText()},
+         accountAdventureNormalized=normalized,
          challengeToken=reopened.AdventureChallengeToken(account),challenges,
          teamProgress=reopened.AdventureFor(account),sessionAdventure=player.Adventure,
          battlePassEnabled=game.Activities.Enabled(2520),
@@ -505,6 +531,7 @@ ObserveStoryWire("C46 replay",46,replaySettlement);
 ObserveStoryState("after C46 replay");
 Check(!Has(replaySettlement,34)&&!Has(replaySettlement,35)&&Durable()==afterSettlement&&WorldRevision()==settledRevision,
     "same-story C46 duplicate has no result, second EXP or persistent mutation");
+ObserveStoryState("before C42 exit");
 var storyExit=Send(42,[]);
 ObserveStoryWire("C42 exit",42,storyExit);
 ObserveStoryState("after C42 exit");
