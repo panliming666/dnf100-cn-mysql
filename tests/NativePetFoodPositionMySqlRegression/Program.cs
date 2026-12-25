@@ -135,13 +135,18 @@ var dispatch=typeof(GameServer).GetMethod("DispatchCoreAsync",instance)!;
 }
 string AckHex((byte Class,ushort Op,byte[] Body)[] frames)=>string.Join(",",frames.Where(f=>f.Class==1&&f.Op==44).Select(f=>Convert.ToHexString(f.Body)));
 byte[] expectedFail=new byte[12];Packets.Fail(20).CopyTo(expectedFail,0);BinaryPrimitives.WriteUInt32LittleEndian(expectedFail.AsSpan(8),food);
-bool Denied((byte Class,ushort Op,byte[] Body)[] frames)=>frames.Count(f=>f.Class==1&&f.Op==44)==1&&
-    frames.Any(f=>f.Class==1&&f.Op==44&&f.Body.SequenceEqual(expectedFail));
+bool Denied((byte Class,ushort Op,byte[] Body)[] frames,byte list)
+{
+    // Original C44 native error envelope echoes the requested inventory list.
+    byte[] expected=expectedFail.ToArray();expected[3]=list;
+    return frames.Count(f=>f.Class==1&&f.Op==44)==1&&
+        frames.Any(f=>f.Class==1&&f.Op==44&&f.Body.SequenceEqual(expected));
+}
 long Cooldown(CharRow row)=>JsonNode.Parse(row.StateJson)?["pet_supply_until"]?[food.ToString()]?.GetValue<long>()??0;
 var failed=new List<string>();
-void ObserveDenial(string label,(byte Class,ushort Op,byte[] Body)[] frames,bool unchanged,bool roleUnchanged)
+void ObserveDenial(string label,(byte Class,ushort Op,byte[] Body)[] frames,bool unchanged,bool roleUnchanged,byte list=0)
 {
-    bool denied=Denied(frames);
+    bool denied=Denied(frames,list);
     Console.WriteLine($"OBS {label} C44 ack={AckHex(frames)} denied={denied} databaseSame={unchanged} roleSame={roleUnchanged}");
     if(denied&&unchanged&&roleUnchanged){checks++;Console.WriteLine("PASS "+label);}
     else{failed.Add(label);Console.WriteLine("FAIL "+label);}
@@ -169,7 +174,7 @@ void Feed(int id,int slot,byte list)
     string fingerprint=Fingerprint();
     Check(Cooldown(after)>DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),"actual persisted cooldown still active for immediate repeated action");
     var retry=Send(after,slot,list);
-    ObserveDenial("actual repeated feed during original ten-second cooldown",retry,Fingerprint()==fingerprint,Durable(id)==after);
+    ObserveDenial("actual repeated feed during original ten-second cooldown",retry,Fingerprint()==fingerprint,Durable(id)==after,list);
 }
 Feed(1,first.Slot,0);
 Feed(2,petFoodSlot,7);
