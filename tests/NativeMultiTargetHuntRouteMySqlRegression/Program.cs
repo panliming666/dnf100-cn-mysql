@@ -95,11 +95,15 @@ long Revision()
     using var cmd=new MySqlCommand("SELECT revision FROM cn100_world WHERE singleton=1",sql);
     return Convert.ToInt64(cmd.ExecuteScalar());
 }
-Check(QuestCatalog.CharacterEligible(row,quest)&&QuestCatalog.RequirementsMet(row,quest)&&
-    QuestCatalog.CanAccept(row,quest,new ActivityControl(output))&&
-    !CharStore.GetCompletedQuests(row).Contains(quest)&&!CharStore.GetAcceptedQuests(row).Contains(quest)&&
-    StoryEntry.ForSelection(row,dungeon) is {Gate:4,Level:27,FixedDifficulty:0},
-    "actual eligible level27 isolated prior-state and original gate");
+Check(QuestCatalog.CharacterEligible(row,quest),"actual original quest character eligibility");
+Check(QuestCatalog.RequirementsMet(row,quest),"actual original prerequisite completion");
+Check(QuestCatalog.CanAccept(row,quest,new ActivityControl(output))&&
+    !CharStore.GetCompletedQuests(row).Contains(quest)&&!CharStore.GetAcceptedQuests(row).Contains(quest),
+    "actual eligible level27 isolated prior-state");
+var door=StoryEntry.ForSelection(row,dungeon);
+Console.WriteLine($"OBS actual door={door} gate={StoryEntry.At(40,4)}");
+Check(door is {Gate:4,Level:27,DifficultyMask:3,FixedDifficulty:-1,StartCost:1},
+    "actual D24 gate allows original mask 3, no forced difficulty; requested difficulty remains 0");
 var game=new GameServer(cfg,store,log);
 var online=(ConcurrentDictionary<int,GameSession>)typeof(GameServer).GetField("_online",flags)!.GetValue(game)!;
 var dispatch=typeof(GameServer).GetMethod("DispatchAsync",flags)!;
