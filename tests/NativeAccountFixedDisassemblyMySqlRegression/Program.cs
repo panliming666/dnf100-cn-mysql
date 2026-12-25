@@ -177,7 +177,7 @@ long pieceBefore=Reload().EpicPieceBalance(account,piece);
 var paid=Send(s,26,Frame26(9));
 Check(Ack(paid,26),"actual original NPC C26 disassembles one known epic instance");
 var granted=Grants(paid);var after=Durable(1);var sibling=Durable(2);
-Console.WriteLine("OBS C26 original actual rewards="+JsonSerializer.Serialize(granted)+
+Console.WriteLine("OBS C26 original actual rewards="+JsonSerializer.Serialize(granted.Select(g=>new{g.Slot,g.Item,g.Quantity}))+
     $" pieceTemplate={piece} pieceCount={pieceBefore}->{Reload().EpicPieceBalance(account,piece)}");
 Check(granted.Where(x=>x.Item==cube).Sum(x=>(long)x.Quantity) is >=5 and <=10&&
     granted.Where(x=>x.Item==epicSoul).Sum(x=>(long)x.Quantity)==1,
