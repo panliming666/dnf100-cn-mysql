@@ -116,10 +116,15 @@ internal static class PlayerTradeAuditCases
             bag.RemoveAll(item=>item.Slot>=range.Start&&item.Slot<=range.End);
             // Fill ordinary material cells with another legal ordinary material.
             // Fixed crystal 3037 belongs only in slot367, not in this tab.
-            check(CharStore.BagRange(old,3301)==range&&CharStore.FixedCubeSlot(3301)<0&&
-                Enumerable.Range(range.Start,range.End-range.Start+1).All(slot=>CharStore.AllowedBagPosition(old,3301,slot)),
-                "receiving inventory fixture uses legal ordinary material placements");
-            for(int slot=range.Start;slot<=range.End;slot++)bag.Add((slot,3301,1));
+            // 3229 and 3300 are the exact pair in the original story-fragment
+            // catalog. Validate the current compiled classification (and any
+            // fallback from known original ordinary templates) before filling.
+            long filler=new long[]{3229,3166,1107,3227}.FirstOrDefault(item=>item!=3300&&
+                CharStore.FixedCubeSlot(item)<0&&CharStore.BagRange(old,item)==range&&
+                Enumerable.Range(range.Start,range.End-range.Start+1).All(slot=>CharStore.AllowedBagPosition(old,item,slot)));
+            check(filler>0,"receiving inventory fixture uses legal ordinary material placements");
+            Console.WriteLine($"OBS legal full trade bag incoming=3300 filler={filler} range={range.Start}..{range.End}");
+            for(int slot=range.Start;slot<=range.End;slot++)bag.Add((slot,filler,1));
             root["inventory"]=JsonSerializer.SerializeToNode(bag.Select(item=>new long[]{item.Slot,item.ItemId,item.Count}));
             b.Selected=(CharRow?)commit.Invoke(store,[old,root.ToJsonString()])??
                 throw new InvalidOperationException("Legal full ordinary material fixture was not persisted.");
