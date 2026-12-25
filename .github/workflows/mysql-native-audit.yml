@@ -15,7 +15,7 @@ jobs:
       matrix:
         include:
           - shard: 1
-            modes: 'native-options-feedback native-raid native-production gm-login-gift native-communicator native-tournament-mail native-hunt-count native-land-collection-eligibility native-expert-fixed-cubes native-starter-wear native-last-character native-account-cargo-period native-pc-reward-day-boundary native-character-entry-oracle native-job9-early-story native-extractor-position native-fixed-gift-position native-enlightenment-scroll'
+            modes: 'native-options-feedback native-raid native-production gm-login-gift native-communicator native-tournament-mail native-hunt-count native-land-collection-eligibility native-expert-fixed-cubes native-starter-wear native-last-character native-account-cargo-period native-pc-reward-day-boundary native-character-entry-oracle native-job9-early-story native-extractor-position native-fixed-gift-position native-enlightenment-scroll native-sequential-role-options'
           - shard: 2
             modes: 'trade story-train native-material-move exile-retry-mail native-forge-durability native-repair-tool-scene native-roger21-legal-material native-skill-master-cascade native-bobi-pet-growth native-raid-material-oracle native-ordinary-repair-target native-auction-ambiguous-source native-free-town-rest-day-boundary native-job9-tutorial-oracle native-account-fixed-materials native-pet-bead-material-position native-pet-food-position native-fixed-material-quest-cargo-refresh'
           - shard: 3
@@ -106,6 +106,7 @@ jobs:
             tests/NativeFixedMaterialQuestCargoMySqlRegression
             tests/NativeFixedMaterialAccountQuestCargoMySqlRegression
             tests/NativeMultiTargetHuntRouteMySqlRegression
+            tests/NativeSequentialRoleOptionsMySqlRegression
             100CN/发行对照
           sparse-checkout-cone-mode: true
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
@@ -251,6 +252,8 @@ jobs:
         run: dotnet build tests/NativeFixedMaterialAccountQuestCargoMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
       - name: Build native multi-target hunt route integration
         run: dotnet build tests/NativeMultiTargetHuntRouteMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
+      - name: Build native sequential role options integration
+        run: dotnet build tests/NativeSequentialRoleOptionsMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
       - name: Execute assigned isolated synthetic MySQL suites
         shell: bash
         run: |
@@ -439,6 +442,8 @@ jobs:
               CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeFixedMaterialQuestCargoMySqlRegression -c Release --no-build || { echo "FAILED isolated suite $mode"; failed=1; sleep 1; continue; }
             elif [[ "$mode" == native-fixed-material-account-quest-cargo-refresh ]]; then
               CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeFixedMaterialAccountQuestCargoMySqlRegression -c Release --no-build || { echo "FAILED isolated suite $mode"; failed=1; sleep 1; continue; }
+            elif [[ "$mode" == native-sequential-role-options ]]; then
+              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeSequentialRoleOptionsMySqlRegression -c Release --no-build || { echo "FAILED isolated suite $mode"; failed=1; sleep 1; continue; }
             elif [[ "$mode" == native-multitarget-hunt-route ]]; then
               CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeMultiTargetHuntRouteMySqlRegression -c Release --no-build || { echo "FAILED isolated suite $mode"; failed=1; sleep 1; continue; }
             elif [[ "$mode" == native-character-delete-identity ]]; then
