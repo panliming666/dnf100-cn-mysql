@@ -150,6 +150,8 @@ jobs:
         run: dotnet run --project tests/NativeEquipmentSlotQuestReadRegression -c Release
       - name: Original historical title read-only regression
         run: dotnet run --project tests/NativeHistoricalTitleReadRegression -c Release
+      - name: Original basic mood projection read-only regression
+        run: dotnet run --project tests/NativeBasicMoodProjectionRegression -c Release
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |
