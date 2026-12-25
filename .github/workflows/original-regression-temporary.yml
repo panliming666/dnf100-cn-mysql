@@ -172,6 +172,8 @@ jobs:
         run: dotnet run --project tests/NativeFixedSkillReadRegression -c Release
       - name: Original awakening discount table read-only regression
         run: dotnet run --project tests/NativeAwakeningDiscountTableReadRegression -c Release
+      - name: Original story invitation source read-only regression
+        run: dotnet run --project tests/NativeStoryInvitationSourceReadRegression -c Release
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |
