@@ -9,9 +9,12 @@ public sealed partial class GameServer {
   ApplyTicketRow(s,moved.Row);await SendAsync(stream,s,1,19,Packets.MoveItemspaceAck(source,sourceSlot,count,destination,(ushort)moved.Slot),"personal-cargo-moved19");
   await SendItemMain13Async(stream,s);await SendAsync(stream,s,0,13,Packets.PersonalCargo13(s.Selected),"personal-cargo13");
   await RefreshPlainMaterialMoveQuestsAsync(stream,s,item,moved.Row.Id);
-  // Fixed pool materials are deliberately not eligible for plain-stack
-  // merging. A committed personal warehouse transfer can still change a
-  // collection quest's original requirement mask.
+  await RefreshFixedCargoMoveQuestsAsync(stream,s,before,item);
+ }
+ // Fixed pool materials are deliberately not eligible for plain-stack
+ // merging. A committed warehouse transfer can still change a
+ // collection quest's original requirement mask.
+ private async Task RefreshFixedCargoMoveQuestsAsync(Stream stream,GameSession s,CharRow before,uint item){
   if(before!=null&&CharStore.FixedCubeSlot(item)>=0&&CurrentPlayer(s)&&s.Phase=="Town"&&
      s.Selected is {} current&&current.Id==before.Id)
   {
