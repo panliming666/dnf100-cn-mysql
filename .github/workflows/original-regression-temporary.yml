@@ -176,6 +176,8 @@ jobs:
         run: dotnet run --project tests/NativeStoryInvitationSourceReadRegression -c Release
       - name: Original enchant card catalog read-only regression
         run: dotnet run --project tests/NativeEnchantCardCatalogReadRegression -c Release
+      - name: Original pet bead catalog read-only regression
+        run: dotnet run --project tests/NativePetBeadCatalogReadRegression -c Release
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |
