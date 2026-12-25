@@ -20,7 +20,7 @@ public sealed partial class CharStore
         10100115,10100116,10099773,10099774,10099775,10158124
     ];
     private static readonly string[] FixedSlotAttributes =
-        ["inventory_locks","unsealed","durability","equipment_craft","change_ability",AdventureExpiry];
+        ["equipment_lock","inventory_locks","sort_lock","unsealed","durability","equipment_craft","change_ability",AdventureExpiry];
 
     private static int FixedIndex(long item) => Array.IndexOf(AccountFixedIds,item);
     private static bool FixedSlot(long slot) => slot is >=363 and <=374;
