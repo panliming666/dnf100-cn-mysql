@@ -21,7 +21,7 @@ jobs:
           - shard: 3
             modes: 'mailbox-read-recovery native-pickup-cargo full-repair-plan native-offhand-skill native-reinforcement-durability native-amplification-durability native-skill-master-expiry native-land-doctor native-cinematic-living native-character-creation-race native-blackcrow-solo-skill-reset native-quest-object-wallet native-enchant-fixed-material native-prototype-voucher-expiry native-account-fixed-material-migration native-prototype-personal-cargo-expiry native-pet-rename-position native-fixed-material-account-quest-cargo-refresh'
           - shard: 4
-            modes: 'gm-personal-read native-material-sort native-weapon-skill native-faction-question native-amplification-grade native-daily-collection-period native-kiri-legal-cubes native-storm-navigation native-character-creation native-character-id-boundary native-ordinary-full-repair-target native-npc-sale-gear-count native-wisdom-fatigue native-character-delete-identity native-account-fixed-disassembly native-silver-cargo-tool-position native-gold-cargo-tool-position'
+            modes: 'gm-personal-read native-material-sort native-weapon-skill native-faction-question native-amplification-grade native-daily-collection-period native-kiri-legal-cubes native-storm-navigation native-character-creation native-character-id-boundary native-ordinary-full-repair-target native-npc-sale-gear-count native-wisdom-fatigue native-character-delete-identity native-account-fixed-disassembly native-silver-cargo-tool-position native-gold-cargo-tool-position native-multitarget-hunt-route'
     env:
       AUDIT_MODES: ${{ matrix.modes }}
     runs-on: ubuntu-latest
@@ -105,6 +105,7 @@ jobs:
             tests/NativeEnlightenmentScrollMySqlRegression
             tests/NativeFixedMaterialQuestCargoMySqlRegression
             tests/NativeFixedMaterialAccountQuestCargoMySqlRegression
+            tests/NativeMultiTargetHuntRouteMySqlRegression
             100CN/发行对照
           sparse-checkout-cone-mode: true
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
@@ -248,6 +249,8 @@ jobs:
         run: dotnet build tests/NativeFixedMaterialQuestCargoMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
       - name: Build native fixed material account quest cargo refresh integration
         run: dotnet build tests/NativeFixedMaterialAccountQuestCargoMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
+      - name: Build native multi-target hunt route integration
+        run: dotnet build tests/NativeMultiTargetHuntRouteMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
       - name: Execute assigned isolated synthetic MySQL suites
         shell: bash
         run: |
@@ -436,6 +439,8 @@ jobs:
               CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeFixedMaterialQuestCargoMySqlRegression -c Release --no-build || { echo "FAILED isolated suite $mode"; failed=1; sleep 1; continue; }
             elif [[ "$mode" == native-fixed-material-account-quest-cargo-refresh ]]; then
               CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeFixedMaterialAccountQuestCargoMySqlRegression -c Release --no-build || { echo "FAILED isolated suite $mode"; failed=1; sleep 1; continue; }
+            elif [[ "$mode" == native-multitarget-hunt-route ]]; then
+              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeMultiTargetHuntRouteMySqlRegression -c Release --no-build || { echo "FAILED isolated suite $mode"; failed=1; sleep 1; continue; }
             elif [[ "$mode" == native-character-delete-identity ]]; then
               CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeCharacterDeleteIdentityMySqlRegression -c Release --no-build || { echo "FAILED isolated suite $mode"; failed=1; sleep 1; continue; }
             else
