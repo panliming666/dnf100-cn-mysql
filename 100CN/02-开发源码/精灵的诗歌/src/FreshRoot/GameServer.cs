@@ -4680,7 +4680,7 @@ public sealed partial class GameServer
             if(PlanOrdinaryEntry(s,entryBefore,entryRule,storyDoor,ringStone))break;
             var revelationId=revelation ? Guid.NewGuid() : Guid.Empty;
             bool ordinaryPrepaid=_ordinaryEntry.Value is {Preparing:false} ordinaryBatch && ordinaryBatch.Plans.ContainsKey(s);
-            int? ordinaryFatigue=destiny==null && forest==null && growth==null && tournament==null && entryRule==null &&
+            int? ordinaryFatigue=!wisdomEntry && destiny==null && forest==null && growth==null && tournament==null && entryRule==null &&
                 !StoryEntry.FreeEntry(s.DungeonId) && !TutorialCatalog.IsTutorial(s.DungeonId) &&
                 (fiendEpisode || SpecialDungeons.Find(s.DungeonId)==null || BladeSongDungeons.FatiguePerRoom(s.DungeonId)>0) &&
                 !ExileRun.IsExileDungeon(s.DungeonId) && !BlackCrowRun.IsBlackCrowDungeon(s.DungeonId) &&
