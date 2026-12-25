@@ -162,6 +162,8 @@ jobs:
         run: dotnet run --project tests/NativeWisdomPillarLayoutReadRegression -c Release
       - name: Original challenge panel read-only regression
         run: dotnet run --project tests/NativeChallengePanelReadRegression -c Release
+      - name: Original growing relic catalog read-only regression
+        run: dotnet run --project tests/NativeGrowingRelicCatalogReadRegression -c Release
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |
