@@ -123,7 +123,7 @@ public sealed partial class CharStore
         if (!PetSupplyReady(root,25,DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())) return false;
         return list==7 ? PetInventory.IsFoodSlot(slot) &&
                 PetInventory.Read(row).Any(p=>p.Slot==slot && p.Item==25 && p.Serial>0)
-            : list==0 && slot>=3 && !LockedForCraft(root,slot) &&
+            : list==0 && slot>=3 && AllowedBagPosition(row,25,slot) && !LockedForCraft(root,slot) &&
                 GetInventory(row).Any(i=>i.Slot==slot && i.ItemId==25 && i.Count>0);
     }
 
@@ -152,8 +152,8 @@ public sealed partial class CharStore
         }
         else if(list==0)
         {
-            // Preserve the native legacy bag food compatibility only in legal supply cells.
-            if(item==24 && !AllowedBagPosition(row,item,slot))return null;
+            // Both verified native legacy bag supplies require legal supply cells.
+            if((item is 24 or 25) && !AllowedBagPosition(row,item,slot))return null;
             var removal=PrepareBagRemoval(row,[(0u,slot,item,1L)],out inventory);
             if (removal==null) return null;
             root=removal;
