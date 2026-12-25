@@ -100,7 +100,8 @@ public sealed partial class CharStore
         { reason="提取器所在格已锁定，请先解除锁定。"; return (null,null); }
         if (extractor >= 0 && (slots.Any(slot => slot == extractor) ||
             inv.Count(i => i.Slot == extractor) != 1 ||
-            !inv.Any(i => i.Slot == extractor && i.Count == 1 && ExpertJobs.CanExtract(expected,i.ItemId))))
+            !inv.Any(i => i.Slot == extractor && i.Count == 1 &&
+                AllowedBagPosition(expected,i.ItemId,i.Slot) && ExpertJobs.CanExtract(expected,i.ItemId))))
         { reason="提取器已变化或与所选装备冲突，请重新选择。"; return (null,null); }
 
         // Keep the original instance until all normal costs and rewards are validated.
