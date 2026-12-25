@@ -1,0 +1,24 @@
+name: 清理已合入 C# 契约恢复跨日修复分支
+on:
+  push:
+    branches: [ci/original-regression-20261224]
+    paths: [.github/workflows/prune-free-town-rest.yml]
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/workflows
+      - run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "6eee20309b8bb76303ea27dc7f15d8b715699e26"
+          git fetch --depth=2 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = "6eee20309b8bb76303ea27dc7f15d8b715699e26"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent 245efd68069ea2f515a02f2a672fd2dd7f7f5c6c'
+          test "$(git ls-remote origin refs/heads/feature/fix-free-town-rest-day-boundary | cut -f1)" = "245efd68069ea2f515a02f2a672fd2dd7f7f5c6c"
+          git push --atomic --force-with-lease=refs/heads/feature/fix-free-town-rest-day-boundary:245efd68069ea2f515a02f2a672fd2dd7f7f5c6c origin :refs/heads/feature/fix-free-town-rest-day-boundary
+          test -z "$(git ls-remote origin refs/heads/feature/fix-free-town-rest-day-boundary )"
