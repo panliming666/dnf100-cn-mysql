@@ -295,7 +295,7 @@ public sealed partial class CharStore {
    for(int i=0;i<rows.Length;i++){using var cmd=new NpgsqlCommand("UPDATE characters SET state_json=@next, revision=revision+1 WHERE id=@id AND account_id=@a AND state_json=@old",c);((DbCommand)(object)cmd).Transaction=tx;cmd.Parameters.AddWithValue("next",plans[i]);cmd.Parameters.AddWithValue("id",rows[i].Id);cmd.Parameters.AddWithValue("a",rows[i].AccountId);cmd.Parameters.AddWithValue("old",rows[i].StateJson);if(((DbCommand)(object)cmd).ExecuteNonQuery()!=1){tx.Rollback();return null;}}
    tx.Commit();return next;}catch(Exception e){_log.Write("DIAG special-party persistence rejected: "+e.Message);return null;}}
   lock(_gate){var indices=rows.Select(r=>_file.Characters.FindIndex(c=>c.Id==r.Id&&c.AccountId==r.AccountId&&c.StateJson==r.StateJson)).ToArray();if(indices.Any(i=>i<0))return null;
-   try{for(int i=0;i<rows.Length;i++)_file.Characters[indices[i]]=next[i];SaveFile();return next;}
+   try{for(int i=0;i<rows.Length;i++)_file.Characters[indices[i]]=next[i];SaveFile();return indices.Select(index=>_file.Characters[index]).ToArray();}
    catch(Exception e){for(int i=0;i<rows.Length;i++)_file.Characters[indices[i]]=rows[i];_log.Write("DIAG special-party save rolled back: "+e.Message);return null;}
   }
  }
