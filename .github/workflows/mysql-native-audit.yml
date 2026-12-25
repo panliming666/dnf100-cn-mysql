@@ -78,6 +78,7 @@ jobs:
             tests/NativeJob9EarlyStoryOracle
             tests/NativeAccountFixedMaterialsMySqlRegression
             tests/NativeAccountFixedMaterialMigrationMySqlRegression
+            tests/NativeAccountFixedDisassemblyMySqlRegression
             100CN/发行对照
           sparse-checkout-cone-mode: true
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
@@ -197,6 +198,8 @@ jobs:
         run: dotnet build tests/NativeAccountFixedMaterialsMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
       - name: Build NativeAccountFixedMaterialMigrationMySqlRegression
         run: dotnet build tests/NativeAccountFixedMaterialMigrationMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
+      - name: Build NativeAccountFixedDisassemblyMySqlRegression
+        run: dotnet build tests/NativeAccountFixedDisassemblyMySqlRegression -c Release -m:1 /p:UseSharedCompilation=false
       - name: Execute fifty-six isolated synthetic MySQL suites
         shell: bash
         run: |
@@ -243,7 +246,7 @@ jobs:
           test "$(docker inspect --format '{{index .Config.Labels "cn100-audit"}}' "$cid")" = "$marker"
           test "$(docker port "$cid" 3306/tcp)" = '127.0.0.1:33360'
           printf "CREATE USER 'cn100_audit'@'%%' IDENTIFIED BY '%s';\n" "$pass" | sql
-          for mode in native-options-feedback trade mailbox-read-recovery gm-personal-read native-raid story-train native-pickup-cargo native-material-sort native-production native-material-move full-repair-plan native-weapon-skill gm-login-gift exile-retry-mail native-offhand-skill native-faction-question native-communicator native-forge-durability native-reinforcement-durability native-amplification-grade native-tournament-mail native-repair-tool-scene native-amplification-durability native-daily-collection-period native-hunt-count native-roger21-legal-material native-skill-master-expiry native-kiri-legal-cubes native-land-collection-eligibility native-skill-master-cascade native-land-doctor native-storm-navigation native-expert-fixed-cubes native-bobi-pet-growth native-cinematic-living native-character-creation native-starter-wear native-raid-material-oracle native-character-creation-race native-character-id-boundary native-last-character native-ordinary-repair-target native-blackcrow-solo-skill-reset native-ordinary-full-repair-target native-account-cargo-period native-auction-ambiguous-source native-quest-object-wallet native-npc-sale-gear-count native-pc-reward-day-boundary native-free-town-rest-day-boundary native-enchant-fixed-material native-wisdom-fatigue native-character-entry-oracle native-job9-tutorial-oracle native-prototype-voucher-expiry native-character-delete-identity native-job9-early-story native-account-fixed-materials native-account-fixed-material-migration; do
+          for mode in native-options-feedback trade mailbox-read-recovery gm-personal-read native-raid story-train native-pickup-cargo native-material-sort native-production native-material-move full-repair-plan native-weapon-skill gm-login-gift exile-retry-mail native-offhand-skill native-faction-question native-communicator native-forge-durability native-reinforcement-durability native-amplification-grade native-tournament-mail native-repair-tool-scene native-amplification-durability native-daily-collection-period native-hunt-count native-roger21-legal-material native-skill-master-expiry native-kiri-legal-cubes native-land-collection-eligibility native-skill-master-cascade native-land-doctor native-storm-navigation native-expert-fixed-cubes native-bobi-pet-growth native-cinematic-living native-character-creation native-starter-wear native-raid-material-oracle native-character-creation-race native-character-id-boundary native-last-character native-ordinary-repair-target native-blackcrow-solo-skill-reset native-ordinary-full-repair-target native-account-cargo-period native-auction-ambiguous-source native-quest-object-wallet native-npc-sale-gear-count native-pc-reward-day-boundary native-free-town-rest-day-boundary native-enchant-fixed-material native-wisdom-fatigue native-character-entry-oracle native-job9-tutorial-oracle native-prototype-voucher-expiry native-character-delete-identity native-job9-early-story native-account-fixed-materials native-account-fixed-material-migration native-account-fixed-disassembly; do
             schema="dnf100_audit_$(date -u +%Y%m%d_%H%M%S)"
             [[ "$schema" =~ ^dnf100_audit_[0-9]{8}_[0-9]{6}$ ]]
             printf "CREATE DATABASE %s CHARACTER SET utf8mb4 COLLATE utf8mb4_bin; GRANT SELECT,INSERT,UPDATE,DELETE,CREATE,ALTER,INDEX,REFERENCES ON %s.* TO 'cn100_audit'@'%%';\n" "$schema" "$schema" | sql
@@ -356,6 +359,8 @@ jobs:
               CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativePrototypeVoucherExpiryMySqlRegression -c Release --no-build
             elif [[ "$mode" == native-account-fixed-materials ]]; then
               CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeAccountFixedMaterialsMySqlRegression -c Release --no-build
+            elif [[ "$mode" == native-account-fixed-disassembly ]]; then
+              CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeAccountFixedDisassemblyMySqlRegression -c Release --no-build
             elif [[ "$mode" == native-account-fixed-material-migration ]]; then
               CN100_MYSQL_CONNECTION="Server=127.0.0.1;Port=33360;Database=$schema;User ID=cn100_audit;Password=$pass;SslMode=None" dotnet run --project tests/NativeAccountFixedMaterialMigrationMySqlRegression -c Release --no-build
             elif [[ "$mode" == native-job9-early-story ]]; then
