@@ -1,0 +1,24 @@
+name: 清理已合入裂缝静态路线回归分支
+on:
+  push:
+    branches: [ci/original-regression-20261224]
+    paths: [.github/workflows/prune-watcher-layout-verified.yml]
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/workflows
+      - run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "6b7c51dfae04023d74885ea6c4d892b873a3feb0"
+          git fetch --depth=2 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = "6b7c51dfae04023d74885ea6c4d892b873a3feb0"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent 598b74adb494894d0d53c6486c1602e2870d8690'
+          test "$(git ls-remote origin refs/heads/feature/test-native-watcher-layout-read | cut -f1)" = "598b74adb494894d0d53c6486c1602e2870d8690"
+          git push --atomic --force-with-lease=refs/heads/feature/test-native-watcher-layout-read:598b74adb494894d0d53c6486c1602e2870d8690 origin :refs/heads/feature/test-native-watcher-layout-read
+          test -z "$(git ls-remote origin refs/heads/feature/test-native-watcher-layout-read)"
