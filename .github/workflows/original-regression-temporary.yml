@@ -146,6 +146,8 @@ jobs:
         run: dotnet run --project tests/NativeWeaponAvatarProjectionRegression -c Release
       - name: Original profession rune gift catalog read-only regression
         run: dotnet run --project tests/NativeProfessionRuneGiftReadRegression -c Release
+      - name: Original equipment slot quest read-only regression
+        run: dotnet run --project tests/NativeEquipmentSlotQuestReadRegression -c Release
       - name: Story and other existing DB-free contracts
         shell: bash
         run: |
