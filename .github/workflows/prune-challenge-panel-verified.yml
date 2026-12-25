@@ -1,0 +1,24 @@
+name: 清理已合入成就心情回归分支
+on:
+  push:
+    branches: [ci/original-regression-20261224]
+    paths: [.github/workflows/prune-challenge-panel-verified.yml]
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/workflows
+      - run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "c0c76691b79f62b469f481fa672797bdefd9dcea"
+          git fetch --depth=2 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = "c0c76691b79f62b469f481fa672797bdefd9dcea"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent b23b3ad5805cec26f49530ca16a3e09e391290cb'
+          test "$(git ls-remote origin refs/heads/feature/test-native-challenge-panel-read | cut -f1)" = "b23b3ad5805cec26f49530ca16a3e09e391290cb"
+          git push --atomic --force-with-lease=refs/heads/feature/test-native-challenge-panel-read:b23b3ad5805cec26f49530ca16a3e09e391290cb origin :refs/heads/feature/test-native-challenge-panel-read
+          test -z "$(git ls-remote origin refs/heads/feature/test-native-challenge-panel-read)"
