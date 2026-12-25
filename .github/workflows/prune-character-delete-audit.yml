@@ -1,0 +1,26 @@
+name: 清理已合入 C# 角色删除及核验台账分支
+on:
+  push:
+    branches: [ci/original-regression-20261224]
+    paths: [.github/workflows/prune-character-delete-audit.yml]
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/workflows
+      - run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "89c2ae96840ac2fd2b6a8e8f2e356e137809f520"
+          git fetch --depth=2 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = "89c2ae96840ac2fd2b6a8e8f2e356e137809f520"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent d75cf125cbae13e224b90c865311b1b7e5f6448a'
+          test "$(git ls-remote origin refs/heads/feature/fix-character-delete-identity | cut -f1)" = "d75cf125cbae13e224b90c865311b1b7e5f6448a"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent a17daac32f020b180d2ad119b090bda1141124c8'
+          test "$(git ls-remote origin refs/heads/docs/native-1-2-feedback-audit | cut -f1)" = "a17daac32f020b180d2ad119b090bda1141124c8"
+          git push --atomic --force-with-lease=refs/heads/feature/fix-character-delete-identity:d75cf125cbae13e224b90c865311b1b7e5f6448a --force-with-lease=refs/heads/docs/native-1-2-feedback-audit:a17daac32f020b180d2ad119b090bda1141124c8 origin :refs/heads/feature/fix-character-delete-identity :refs/heads/docs/native-1-2-feedback-audit
+          test -z "$(git ls-remote origin refs/heads/feature/fix-character-delete-identity refs/heads/docs/native-1-2-feedback-audit)"
