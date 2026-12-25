@@ -26,6 +26,32 @@ public sealed partial class GameServer
 
 	private readonly ConcurrentDictionary<int, GameSession> _online = new ConcurrentDictionary<int, GameSession>();
 
+    // All native game channels share one GameServer. A pending selection
+    // reserves its account before any character or account state is changed.
+    private readonly object _onlineOwnershipGate = new();
+    private readonly Dictionary<string,GameSession> _selectingAccounts = new(StringComparer.Ordinal);
+
+    private bool TryBeginOnlineSelection(GameSession session,string account)
+    {
+        lock(_onlineOwnershipGate)
+        {
+            if(!session.Authed||session.Account!=account||_selectingAccounts.ContainsKey(account)||
+                _online.Values.Any(live=>!ReferenceEquals(live,session)&&
+                    string.Equals(live.Account,account,StringComparison.Ordinal)))
+                return false;
+            _selectingAccounts.Add(account,session);
+            return true;
+        }
+    }
+
+    private void EndOnlineSelection(GameSession session,string account)
+    {
+        lock(_onlineOwnershipGate)
+            if(_selectingAccounts.TryGetValue(account,out var owner)&&ReferenceEquals(owner,session))
+                _selectingAccounts.Remove(account);
+    }
+
+
 	private readonly FileLog _log;
 
 	private readonly PartyHub _parties = new PartyHub();
@@ -69,12 +95,16 @@ public sealed partial class GameServer
 			{
 				throw new InvalidOperationException("Selected character does not belong to the authenticated account");
 			}
-			if (!_online.TryAdd(s.Selected.Id, s) && (!_online.TryGetValue(s.Selected.Id, out GameSession value) || value != s))
-			{
-				throw new InvalidOperationException("Character already has an active session; close the old client before logging in again");
-			}
-			_store.MarkAradConnection(s.Account, s.Selected.Id, true);
-			_log.Write($"DIAG online-character account={s.Account} char={s.Selected.Id} port={s.GamePort}");
+            lock(_onlineOwnershipGate)
+            {
+                if(_online.Values.Any(live=>!ReferenceEquals(live,s)&&
+                    string.Equals(live.Account,s.Account,StringComparison.Ordinal)) ||
+                    _selectingAccounts.TryGetValue(s.Account!,out var pending)&&!ReferenceEquals(pending,s) ||
+                    !_online.TryAdd(s.Selected.Id,s)&&(!_online.TryGetValue(s.Selected.Id,out var existing)||!ReferenceEquals(existing,s)))
+                    throw new InvalidOperationException("Character already has an active session; close the old client before logging in again");
+                _store.MarkAradConnection(s.Account,s.Selected.Id,true);
+                _log.Write($"DIAG online-character account={s.Account} char={s.Selected.Id} port={s.GamePort}");
+            }
 		}
 	}
 
@@ -111,16 +141,21 @@ public sealed partial class GameServer
         s.ElfRing=null;
         s.ElfRingAccount=null;
         s.PotionReadyAt.Clear();
-		foreach (KeyValuePair<int, GameSession> item in _online)
-		{
-			if (item.Value == s)
-			{
+        lock(_onlineOwnershipGate)
+        {
+            foreach(var item in _online)
+            {
+                // A delayed cleanup belongs to that connection only, never
+                // a newer connection which has already selected this role.
+                if(!ReferenceEquals(item.Value,s))continue;
                 LeaveRest(s,item.Key);
-				if (_online.TryRemove(item.Key, out GameSession _)) {
-					_store.MarkAradConnection(s.Account, item.Key, false);removed.Add(item.Key);
+                if(_online.TryRemove(new KeyValuePair<int,GameSession>(item.Key,s)))
+                {
+                    _store.MarkAradConnection(s.Account,item.Key,false);
+                    removed.Add(item.Key);
                 }
-			}
-		}
+            }
+        }
         return removed.ToArray();
 	}
 
@@ -3088,6 +3123,16 @@ public sealed partial class GameServer
 				await SendAsync(stream, s, 1, 4, Packets.Fail(20), "fail-select");
 				break;
 			}
+            string selectionAccount=s.Account;
+            if(!TryBeginOnlineSelection(s,selectionAccount))
+            {
+                // Reuse the existing unsuccessful character selection
+                // receipt without changing the incumbent or any stored data.
+                await SendAsync(stream,s,1,4,Packets.Fail(20),"select-account-already-online4");
+                break;
+            }
+            try
+            {
             if(!await PrepareSelectionSharedStateAsync(stream,s))break;
 			s.KnownTownActors.Clear();
             s.EntryQuestSyncPending = false;
@@ -3237,6 +3282,8 @@ public sealed partial class GameServer
             }
 
 			break;
+            }
+            finally { EndOnlineSelection(s,selectionAccount); }
 		}
 		case 7:
             bool returnFromRaid = CurrentPlayer(s) && s.IsLoopback && IsAnyRaidChannel(s);
