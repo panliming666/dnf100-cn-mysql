@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Reflection;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using FreshRoot;
@@ -104,9 +105,28 @@ byte[] Frame(byte list,ushort slot,uint weapon,ushort source)
     return frames.ToArray();
 }
 const string actualAccount="kirilegalqa";
-Check(store.CreateAccount(actualAccount,"synthetic-kiri-legal-only"),"synthetic account");
-var row=store.CreateCharacter(actualAccount,"强化审",0,0,1) ??
-    throw new InvalidOperationException("Synthetic role creation failed.");
+// The deliberately misplaced crystal is a historical save, not a legal new
+// write into an active shared pool. Import through the original native-save
+// path and verify that this one account retains its old isolated inventory.
+var legacy=JsonNode.Parse(CharStore.NewState(0, growType:1))!.AsObject();
+legacy["inventory"]=new JsonArray(new JsonArray(Wrong,Cube,100));
+var imported=new CharRow(1,actualAccount,0,"强化审",1,0,legacy.ToJsonString());
+store.ImportNativeSave(JsonSerializer.SerializeToUtf8Bytes(new{
+    Accounts=new[]{new AccountRow(actualAccount,DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+        CharStore.HashPassword("synthetic-kiri-legal-only"))},
+    Characters=new[]{imported},NextCharId=2
+}));
+var row=store.FindCharacter(1)??throw new InvalidOperationException("Synthetic legacy import failed.");
+using(var sql=new MySqlConnection(connection))
+{
+    sql.Open();using var cmd=new MySqlCommand("SELECT globals_json FROM cn100_world WHERE singleton=1",sql);
+    var global=JsonNode.Parse((string)cmd.ExecuteScalar()!)!;
+    Check(store.Counts()==(1,1)&&row.StateJson==imported.StateJson&&
+        CharStore.GetInventory(row).Any(i=>i.Slot==Wrong&&i.ItemId==Cube&&i.Count==100)&&
+        global["AccountFixedMaterialBlocks"]?[actualAccount]?.GetValue<string>()?.Contains("misplaced") == true&&
+        global["AccountFixedMaterials"]?[actualAccount]==null,
+        "supported legacy import preserves malformed fixture in isolated blocked account");
+}
 row=store.SetLevel(actualAccount,row.Id,100)!;
 row=store.SetTutorialFinished(actualAccount,row.Id)!;
 var s=new GameSession{Authed=true,Account=actualAccount,Selected=row,Roster=store.ListCharacters(actualAccount),

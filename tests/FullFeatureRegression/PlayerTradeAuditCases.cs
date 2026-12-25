@@ -114,8 +114,22 @@ internal static class PlayerTradeAuditCases
             var commit=typeof(CharStore).GetMethod("CommitCharacterState",BindingFlags.Instance|BindingFlags.NonPublic,null,[typeof(CharRow),typeof(string)],null)!;
             var old=b.Selected!;var root=JsonNode.Parse(old.StateJson)!.AsObject();var bag=CharStore.GetInventory(old);var range=CharStore.BagRange(old,3300);
             bag.RemoveAll(item=>item.Slot>=range.Start&&item.Slot<=range.End);
-            for(int slot=range.Start;slot<=range.End;slot++)bag.Add((slot,3037,int.MaxValue));
-            root["inventory"]=JsonSerializer.SerializeToNode(bag.Select(item=>new long[]{item.Slot,item.ItemId,item.Count}));b.Selected=(CharRow)commit.Invoke(store,[old,root.ToJsonString()])!;
+            // Fill ordinary material cells with another legal ordinary material.
+            // Fixed crystal 3037 belongs only in slot367, not in this tab.
+            // 3229 and 3300 are the exact pair in the original story-fragment
+            // catalog. Validate the current compiled classification (and any
+            // fallback from known original ordinary templates) before filling.
+            long filler=new long[]{3229,3166,1107,3227}.FirstOrDefault(item=>item!=3300&&
+                CharStore.FixedCubeSlot(item)<0&&CharStore.BagRange(old,item)==range&&
+                Enumerable.Range(range.Start,range.End-range.Start+1).All(slot=>CharStore.AllowedBagPosition(old,item,slot)));
+            check(filler>0,"receiving inventory fixture uses legal ordinary material placements");
+            Console.WriteLine($"OBS legal full trade bag incoming=3300 filler={filler} range={range.Start}..{range.End}");
+            for(int slot=range.Start;slot<=range.End;slot++)bag.Add((slot,filler,1));
+            root["inventory"]=JsonSerializer.SerializeToNode(bag.Select(item=>new long[]{item.Slot,item.ItemId,item.Count}));
+            b.Selected=(CharRow?)commit.Invoke(store,[old,root.ToJsonString()])??
+                throw new InvalidOperationException("Legal full ordinary material fixture was not persisted.");
+            check(CharStore.GetInventory(b.Selected).Count(item=>item.Slot>=range.Start&&item.Slot<=range.End)==range.End-range.Start+1&&
+                Held(b.Selected,3300)==0,"actual receiving ordinary tab is full with no matching incoming stack");
             var beforeA=a.Selected!;var beforeB=b.Selected!;Clear();Open();Send(a,19,Move(Slot(a,3300),3300,1));Send(a,19,Move(0,0,50));Finish();
             check(!frames(a).Any(frame=>frame.Op==18)&&store.FindCharacter(beforeA.Id)!.StateJson==beforeA.StateJson&&store.FindCharacter(beforeB.Id)!.StateJson==beforeB.StateJson,"unplaceable incoming material cancels both complete transfer plans");
             b.Selected=(CharRow)commit.Invoke(store,[b.Selected,old.StateJson])!;
