@@ -1,0 +1,24 @@
+name: 清理已合入固定礼包修复分支
+on:
+  push:
+    branches: [ci/original-regression-20261224]
+    paths: [.github/workflows/prune-fixed-gift-verified.yml]
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/workflows
+      - run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "093db5f1c2024f15f68bd581a259ce82fc4d93b7"
+          git fetch --depth=2 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = "093db5f1c2024f15f68bd581a259ce82fc4d93b7"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent de7a006ca140e5a12db2d5017a1f83e443397832'
+          test "$(git ls-remote origin refs/heads/feature/fix-native-fixed-gift-position | cut -f1)" = "de7a006ca140e5a12db2d5017a1f83e443397832"
+          git push --atomic --force-with-lease=refs/heads/feature/fix-native-fixed-gift-position:de7a006ca140e5a12db2d5017a1f83e443397832 origin :refs/heads/feature/fix-native-fixed-gift-position
+          test -z "$(git ls-remote origin refs/heads/feature/fix-native-fixed-gift-position)"
