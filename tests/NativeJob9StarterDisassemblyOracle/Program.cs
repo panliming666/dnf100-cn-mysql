@@ -280,7 +280,9 @@ string onceWorld=RawWorld(),onceRaw=RawRole(character);long onceRev=Revision();
 var replay=Send(26,disassembly);
 Check(!Reply(replay,26)&&RawWorld()==onceWorld&&RawRole(character)==onceRaw&&Revision()==onceRev,
     "actual same consumed original instance replay cannot create a second reward");
-Send(7,[]);
+var releasedStarter=Send(7,[]);
+Check(Reply(releasedStarter,7)&&player.Selected==null&&!game.IsOnline(character),
+    "actual C7 releases original starter character before any same-account sibling creation or selection");
 byte[] otherName=Encoding.GetEncoding(54936).GetBytes("教程兄弟九");
 byte[] other=new byte[5+otherName.Length+4+4];other[0]=job;
 BitConverter.GetBytes((uint)otherName.Length).CopyTo(other,1);otherName.CopyTo(other,5);
@@ -294,7 +296,8 @@ player.Roster=store.ListCharacters(account);
 var siblingSelect=Send(4,BitConverter.GetBytes((ushort)player.Roster.FindIndex(r=>r.Id==sibling.Id)));
 var reopened=new CharStore(cfg,log,output);
 var siblingAfter=reopened.FindCharacter(sibling.Id)!;
-Check(Reply(siblingSelect,4)&&player.Selected!.Id==sibling.Id&&WirePool(siblingSelect,siblingAfter)&&
+Check(Reply(siblingSelect,4)&&player.Selected!.Id==sibling.Id&&!game.IsOnline(character)&&game.IsOnline(sibling.Id)&&
+    WirePool(siblingSelect,siblingAfter)&&
     Held(siblingAfter,cube)==earned&&Held(siblingAfter,soul)==1&&
     Held(reopened.FindCharacter(character)!,cube)==earned&&Held(reopened.FindCharacter(character)!,soul)==1&&
     NoMirror(character)&&NoMirror(sibling.Id),
