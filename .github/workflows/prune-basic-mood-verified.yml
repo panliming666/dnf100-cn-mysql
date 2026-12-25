@@ -1,0 +1,24 @@
+name: 清理已合入基础心情回归分支
+on:
+  push:
+    branches: [ci/original-regression-20261224]
+    paths: [.github/workflows/prune-basic-mood-verified.yml]
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/workflows
+      - run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "58fcbba5726e3de9fbe90fe55c19e5895109a940"
+          git fetch --depth=2 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = "58fcbba5726e3de9fbe90fe55c19e5895109a940"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent 9fa928d7f5a06e3eb97c5487afbf30a1615cf8bd'
+          test "$(git ls-remote origin refs/heads/feature/test-native-basic-mood-projection | cut -f1)" = "9fa928d7f5a06e3eb97c5487afbf30a1615cf8bd"
+          git push --atomic --force-with-lease=refs/heads/feature/test-native-basic-mood-projection:9fa928d7f5a06e3eb97c5487afbf30a1615cf8bd origin :refs/heads/feature/test-native-basic-mood-projection
+          test -z "$(git ls-remote origin refs/heads/feature/test-native-basic-mood-projection)"
