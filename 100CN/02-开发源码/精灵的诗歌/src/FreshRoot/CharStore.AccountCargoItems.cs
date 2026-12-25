@@ -101,11 +101,13 @@ public static partial class Packets {
 }
 public sealed partial class GameServer {
  private async Task HandleAccountCargoMoveAsync(Stream stream,GameSession s,byte source,ushort sourceSlot,byte destination,ushort target,uint count,uint item){
+  var before=s.Selected;
   var moved=CurrentPlayer(s)&&s.Phase=="Town"&&(source==0&&destination==12||source==12&&destination==0)?_store.MoveAccountCargo(s.Selected,source==0,sourceSlot,target,count,item):(Row:(CharRow)null,Slot:0);
   if(moved.Row==null){await SendAsync(stream,s,1,19,Packets.MoveItemspaceFail(2,source,destination,item),"account-cargo-move-rejected19");
    await RefreshRejectedDepositCountAsync(stream,s,source,sourceSlot,destination,target,count,item,personal:false);return;}
   ApplyTicketRow(s,moved.Row);await SendAsync(stream,s,1,19,Packets.MoveItemspaceAck(source,sourceSlot,count,destination,(ushort)moved.Slot),"account-cargo-moved19");await SendItemMain13Async(stream,s);
   foreach(var viewer in _online.Values.Where(v=>CurrentPlayer(v)&&v.Account==s.Account&&v.Phase=="Town").ToArray())await SendToSessionAsync(viewer,0,13,AccountCargo13(viewer),"account-cargo-shared13");
   await RefreshPlainMaterialMoveQuestsAsync(stream,s,item,moved.Row.Id);
+  await RefreshFixedCargoMoveQuestsAsync(stream,s,before,item);
  }
 }

@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   synthetic-mysql:
-    name: 原版固定晶块账号仓移动后的任务通知专项回归
+    name: 原版固定晶块账号仓任务通知修复后回归
     env:
       AUDIT_MODES: native-fixed-material-account-quest-cargo-refresh
     runs-on: ubuntu-latest
