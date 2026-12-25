@@ -1,0 +1,24 @@
+name: 清理已合入装备槽位任务回归分支
+on:
+  push:
+    branches: [ci/original-regression-20261224]
+    paths: [.github/workflows/prune-equipment-slot-quest-verified.yml]
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/workflows
+      - run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "06dc0bf6900cd0fb5fa922893bf916dba8aa103d"
+          git fetch --depth=2 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = "06dc0bf6900cd0fb5fa922893bf916dba8aa103d"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent cbcaa09596f577e0536c94ea59a2f351083c6893'
+          test "$(git ls-remote origin refs/heads/feature/test-native-equipment-slot-quest-read | cut -f1)" = "cbcaa09596f577e0536c94ea59a2f351083c6893"
+          git push --atomic --force-with-lease=refs/heads/feature/test-native-equipment-slot-quest-read:cbcaa09596f577e0536c94ea59a2f351083c6893 origin :refs/heads/feature/test-native-equipment-slot-quest-read
+          test -z "$(git ls-remote origin refs/heads/feature/test-native-equipment-slot-quest-read)"
