@@ -258,6 +258,36 @@ public sealed partial class CharStore
         candidate.AccountFixedMaterialBlocks=blocks.Count==0?null:blocks;
     }
 
+    // Refresh only an already-authorized live role view. This is a read,
+    // never a way to rebase a stale transaction candidate or ordinary state.
+    internal (CharRow Row,List<(int Slot,long Item,long Count)> Changes)? RefreshFixedMaterialView(CharRow expected)
+    {
+        lock(_gate)
+        {
+            FixedMaterialPool? pool=null;
+            if(_file.AccountFixedMaterialBlocks?.ContainsKey(expected.AccountId)==true ||
+                _file.AccountFixedMaterials?.TryGetValue(expected.AccountId,out pool)!=true ||
+                !ValidPool(pool) || expected.FixedMaterialRevision==ViewRevision(pool!))
+                return null;
+            var saved=_file.Characters.SingleOrDefault(r=>r.Id==expected.Id&&r.AccountId==expected.AccountId);
+            if(saved==null || saved.FixedMaterialRevision!=ViewRevision(pool!) ||
+                (saved with {StateJson="",FixedMaterialRevision=null})!=(expected with {StateJson="",FixedMaterialRevision=null}) ||
+                !ReadFixedRows(expected,out var before,out _) ||
+                !ReadFixedRows(saved,out var after,out _) || !after.SequenceEqual(pool!.Counts))
+                return null;
+            var empty=new long[AccountFixedIds.Length];
+            var oldOrdinary=ReplaceFixedRows(expected,before,empty,null);
+            var newOrdinary=ReplaceFixedRows(saved,after,empty,null);
+            if(!JsonNode.DeepEquals(JsonNode.Parse(oldOrdinary.StateJson),JsonNode.Parse(newOrdinary.StateJson)))
+                return null;
+            var changes=new List<(int Slot,long Item,long Count)>();
+            for(int i=0;i<before.Length;i++)
+                if(before[i]!=after[i])
+                    changes.Add((363+i,after[i]==0?uint.MaxValue:AccountFixedIds[i],after[i]));
+            return (saved,changes);
+        }
+    }
+
     // Persist account authority and strip only its verified transient canonical
     // role rows. This copies the staged roster; the active in-memory rows are
     // never modified by durable serialization.

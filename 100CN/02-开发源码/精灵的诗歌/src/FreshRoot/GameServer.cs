@@ -2315,7 +2315,14 @@ public sealed partial class GameServer
         if (_testCommandContext.Value) { await DispatchTestSerializedAsync(stream,s,remote,op,body); return; }
         await _testCommandGate.WaitAsync();
         _testCommandContext.Value = true;
-        try { await DispatchTestSerializedAsync(stream,s,remote,op,body); }
+        try
+        {
+            // Native commands and room timers already share this gate. Only
+            // refresh committed fixed-material views, not pending role plans.
+            if(CurrentPlayer(s))await RefreshLiveFixedMaterialViewAsync(s);
+            await DispatchTestSerializedAsync(stream,s,remote,op,body);
+            if(s.Authed&&s.Account!=null)await RefreshLiveAccountFixedMaterialsAsync(s.Account);
+        }
         finally { _testCommandContext.Value = false; _testCommandGate.Release(); }
     }
     private async Task DispatchTestSerializedAsync(Stream stream,GameSession s,string remote,ushort op,byte[] body,RubyFloor03.Run rubyFrom72=null){
