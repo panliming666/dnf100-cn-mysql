@@ -1,0 +1,24 @@
+name: 清理已合入固定技能回归分支
+on:
+  push:
+    branches: [ci/original-regression-20261224]
+    paths: [.github/workflows/prune-fixed-skill-verified.yml]
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/workflows
+      - run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "bd056dcec0d08ecf370bcbacea131dfb7be28fb8"
+          git fetch --depth=2 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = "bd056dcec0d08ecf370bcbacea131dfb7be28fb8"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent 4bf41cd9d2a7f0b8183a93d40bd34f8ded65d46f'
+          test "$(git ls-remote origin refs/heads/feature/test-native-fixed-skill-read | cut -f1)" = "4bf41cd9d2a7f0b8183a93d40bd34f8ded65d46f"
+          git push --atomic --force-with-lease=refs/heads/feature/test-native-fixed-skill-read:4bf41cd9d2a7f0b8183a93d40bd34f8ded65d46f origin :refs/heads/feature/test-native-fixed-skill-read
+          test -z "$(git ls-remote origin refs/heads/feature/test-native-fixed-skill-read)"
