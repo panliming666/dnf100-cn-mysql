@@ -1,0 +1,24 @@
+name: 清理已合入专用宝珠回归分支
+on:
+  push:
+    branches: [ci/original-regression-20261224]
+    paths: [.github/workflows/prune-direct-bead-verified.yml]
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/workflows
+      - run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "cca2b246488024c97cb8100f6690f1d1ab876f07"
+          git fetch --depth=2 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = "cca2b246488024c97cb8100f6690f1d1ab876f07"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent 9b66b09548b391b5bfd990e65456621fff3b1263'
+          test "$(git ls-remote origin refs/heads/feature/test-native-direct-bead-projection | cut -f1)" = "9b66b09548b391b5bfd990e65456621fff3b1263"
+          git push --atomic --force-with-lease=refs/heads/feature/test-native-direct-bead-projection:9b66b09548b391b5bfd990e65456621fff3b1263 origin :refs/heads/feature/test-native-direct-bead-projection
+          test -z "$(git ls-remote origin refs/heads/feature/test-native-direct-bead-projection)"
