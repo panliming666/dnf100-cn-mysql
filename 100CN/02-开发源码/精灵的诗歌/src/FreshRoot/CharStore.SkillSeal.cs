@@ -165,7 +165,28 @@ public sealed partial class CharStore
             if (state==null) return null;
         }
         else if (first != second && (expected.StateJson.Contains(AdventureExpiry, StringComparison.Ordinal) || state.Contains(AdventureExpiry, StringComparison.Ordinal)))
+        {
             state = MoveAdventureTimes(expected, state, new Dictionary<int,int> { [first] = second, [second] = first });
+            // The old over-limit two-day prototype box may be split into legal cells.
+            // Both surviving copies retain the one deadline recorded on the old stack.
+            const long prototype=10302653;
+            var source=previous.Where(i=>i.Slot==first).ToArray();
+            if(stacking && source.Length==1 && source[0].ItemId==prototype && source[0].Count>1 &&
+                !previous.Any(i=>i.Slot==second) &&
+                inventory.Any(i=>i.Slot==first && i.ItemId==prototype && i.Count>0) &&
+                inventory.Any(i=>i.Slot==second && i.ItemId==prototype && i.Count==1) &&
+                AllowedBagPosition(expected,prototype,first) && AllowedBagPosition(expected,prototype,second) &&
+                JsonNode.Parse(expected.StateJson)?[AdventureExpiry]?[first.ToString()] is JsonArray {Count:2} original &&
+                original[0] is JsonValue template && template.TryGetValue<long>(out var item) && item==prototype &&
+                original[1] is JsonValue value && value.TryGetValue<long>(out var expiry) && expiry>0)
+            {
+                var root=JsonNode.Parse(state)!.AsObject();
+                if(root[AdventureExpiry] is not JsonObject dates ||
+                    !JsonNode.DeepEquals(dates[second.ToString()],original))return null;
+                dates[first.ToString()]=original.DeepClone();
+                state=root.ToJsonString();
+            }
+        }
         if (moveEquipment)
         {
             var root = JsonNode.Parse(state)!.AsObject();

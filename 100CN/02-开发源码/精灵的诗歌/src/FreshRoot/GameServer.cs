@@ -3047,15 +3047,15 @@ public sealed partial class GameServer
                     await SendAsync(stream,s,1,6,Packets.Fail(20),"delete-truncated6");break;
                 }
 				int off2 = 0;
-				Wire.ReadU16(body, ref off2);
+				ushort requestedId = Wire.ReadU16(body, ref off2);
 				int num24 = (int)((body.Length >= off2 + 4) ? Wire.ReadU32(body, ref off2) : 0);
 				string name = ((num24 > 0 && off2 + num24 <= body.Length) ? Encoding.GetEncoding(54936).GetString(body, off2, num24) : "");
 				// DIAG blade-song-delete: 活动期间活动角色禁删（CharStore 另有兜底）。
-				CharRow deleteTarget = string.IsNullOrEmpty(name) ? null : _store.ListCharacters(s.Account).FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.Ordinal));
+				CharRow deleteTarget = string.IsNullOrEmpty(name) ? null : _store.ListCharacters(s.Account).FirstOrDefault(c => c.Id == requestedId && string.Equals(c.Name, name, StringComparison.Ordinal));
 				bool bladeDeleteBlocked = deleteTarget != null && (BladeSongRestrictions.IsRestricted(deleteTarget, BladeSongEventEnded())
                     || (BladeSongOpen() && _store.GetBladeSong(s.Account, deleteTarget.Id).CharId == deleteTarget.Id));
 				if (bladeDeleteBlocked) _log.Write($"DIAG blade-song-delete-blocked op6 char={deleteTarget.Id} name={name} level={deleteTarget.Level}");
-				int? deletedId = (string.IsNullOrEmpty(name) || bladeDeleteBlocked ? ((int?)null) : _store.DeleteCharacterByName(s.Account, name));
+				int? deletedId = (string.IsNullOrEmpty(name) || bladeDeleteBlocked ? ((int?)null) : _store.DeleteCharacterByIdentity(s.Account, requestedId, name));
 				if (!deletedId.HasValue)
 				{
 					await SendAsync(stream, s, 1, 6, Packets.Fail(20), "fail-delete");
