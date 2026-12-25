@@ -1,0 +1,24 @@
+name: 清理已合入提取器目录回归分支
+on:
+  push:
+    branches: [ci/original-regression-20261224]
+    paths: [.github/workflows/prune-extractor-catalog-verified.yml]
+permissions:
+  contents: write
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          sparse-checkout: .github/workflows
+      - run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/dev | cut -f1)" = "9dd3c541cf383ecf7debd40df5a72dce32bd82b7"
+          git fetch --depth=2 --filter=blob:none origin refs/heads/dev
+          test "$(git rev-parse FETCH_HEAD)" = "9dd3c541cf383ecf7debd40df5a72dce32bd82b7"
+          git cat-file -p FETCH_HEAD | grep -Fx 'parent b9b1348ee06f918d2081845b35917df0d53eea22'
+          test "$(git ls-remote origin refs/heads/feature/test-native-extractor-catalog-read | cut -f1)" = "b9b1348ee06f918d2081845b35917df0d53eea22"
+          git push --atomic --force-with-lease=refs/heads/feature/test-native-extractor-catalog-read:b9b1348ee06f918d2081845b35917df0d53eea22 origin :refs/heads/feature/test-native-extractor-catalog-read
+          test -z "$(git ls-remote origin refs/heads/feature/test-native-extractor-catalog-read)"
