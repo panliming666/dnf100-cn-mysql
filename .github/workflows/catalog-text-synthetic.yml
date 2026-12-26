@@ -1,0 +1,34 @@
+name: Catalog text synthetic regression
+on:
+  push:
+    branches: ['feature/catalog-text-initial-search']
+    paths: ['.github/workflows/catalog-text-synthetic.yml']
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify pinned pure source and run synthetic tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          fetch() {
+            local file="$1" blob="$2" url="$3"
+            mkdir -p "$(dirname "$file")"
+            curl --fail --silent --show-error --location --max-time 30 "$url" -o "$file"
+            test "$(git hash-object "$file")" = "$blob"
+            printf 'Verified %s\n' "$blob"
+          }
+          fetch '100CN/02-开发源码/MOD管理核心/GmCatalogTextSearch.cs' '5bb84ac3a17036cd396391989b2e1f053150fb27' 'https://raw.githubusercontent.com/panliming666/dof100/997f24698a39d48e2255490689b611549309528e/100CN/02-%E5%BC%80%E5%8F%91%E6%BA%90%E7%A0%81/MOD%E7%AE%A1%E7%90%86%E6%A0%B8%E5%BF%83/GmCatalogTextSearch.cs'
+          fetch 'tests/GmCatalogTextSearchRegression/Program.cs' '4f2dbffdcba1d381e080856652c0a669a03300c8' 'https://raw.githubusercontent.com/panliming666/dof100/997f24698a39d48e2255490689b611549309528e/tests/GmCatalogTextSearchRegression/Program.cs'
+          fetch 'tests/GmCatalogTextSearchRegression/GmCatalogTextSearchRegression.csproj' 'ce1546b08b82ed1ca42b2d6c43f5019b40853923' 'https://raw.githubusercontent.com/panliming666/dof100/997f24698a39d48e2255490689b611549309528e/tests/GmCatalogTextSearchRegression/GmCatalogTextSearchRegression.csproj'
+          sdk="$(dotnet --list-sdks | awk '$1 ~ /^10\./ {v=$1} END {if(v=="")exit 1;print v}')"
+          printf '{"sdk":{"version":"%s","rollForward":"disable"}}\n' "$sdk" > global.json
+          dotnet --version
+          mkdir empty-feed
+          export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+          project=tests/GmCatalogTextSearchRegression/GmCatalogTextSearchRegression.csproj
+          dotnet restore "$project" --source "$PWD/empty-feed" -p:NuGetAudit=false
+          dotnet run --project "$project" --no-restore -c Release
