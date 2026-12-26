@@ -32,7 +32,11 @@ foreach($f in [IO.Directory]::EnumerateFiles($src,'*',$opts)){
 if(!$all.Count){throw '没有找到内置修复源文件。'}
 function Test-RepairZip([string]$Path){
     if(!(Test-Path -LiteralPath $Path -PathType Leaf)){return $false}
-    $a=[IO.Compression.ZipFile]::OpenRead($Path)
+    try{
+        $a=[IO.Compression.ZipFile]::OpenRead($Path)
+    }catch [IO.InvalidDataException]{
+        return $false
+    }
     try{
         $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
         foreach($e in $a.Entries){
