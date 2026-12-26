@@ -64,7 +64,8 @@ internal sealed class ShortcutPreferences
     private const string WideTownBinary="D2E576DC7C653E39EAF598042A3E98801244E3B39A3BEC6B10A191B19013F7CD";
     private const string WideAllMapsBinary="EBAD2ED1A891FDAF51EA9426FF064136B1CBFF16B07E49CA6F2D024EF8D25779";
     private const string WideTransitionBinary="3BF7B92DE7C2B10A5AD1E6B8C37F36CAAA41FF53366A440ECA9368E2554D2A44";
-    private static bool HasDisjointDefaults(string build) => build is V3Binary or NativeMessageBinary or PickupMessageBinary or WideScreenBinary or WideRenderBinary or WideTownBinary or WideAllMapsBinary or WideTransitionBinary;
+    private const string ClientFeaturesBinary="3171E5E2C2FFA16219A04616F2BC0F601A60DF73FB5E9BBF7943B099A765EAEF";
+    private static bool HasDisjointDefaults(string build) => build is V3Binary or NativeMessageBinary or PickupMessageBinary or WideScreenBinary or WideRenderBinary or WideTownBinary or WideAllMapsBinary or WideTransitionBinary or ClientFeaturesBinary;
     private const string V2Binary="2FA65EE4AA8A4F832D49D3ED1331D0BD4C6D4B72CE93C66F2325F17E0B813285";
     private int Format=>keys.Length==8?3:2;
     private static int Slot(int i,bool v3)=>!v3&&i>=3?i+1:i;

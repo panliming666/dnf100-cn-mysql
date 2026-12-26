@@ -49,7 +49,7 @@ public sealed partial class CharStore
     {
         lock(_gate) {
             if(!GuildActorCurrent(row)||_file.Guilds is not {} book||
-                !book.Groups.TryGetValue(book.People.GetValueOrDefault(row.Id)?.Guild??0,out var group)||group.Leader!=row.Id)return null;
+                !book.Groups.TryGetValue(book.People.GetValueOrDefault(row.Id)?.Guild??0,out var group)||!GuildExtensionRules.Can(group,row.Id,GuildExtensionRules.Approve))return null;
             return (book.Applications?.Values??Enumerable.Empty<GuildApplication>()).Where(a=>a.Guild==group.Id)
                 .OrderBy(a=>a.Created).ThenBy(a=>a.Character).Select(a=>(Row:_file.Characters.FirstOrDefault(c=>c.Id==a.Character&&c.AccountId==a.Account),Application:a))
                 .Where(a=>a.Row!=null).Select(a=>(a.Row!,a.Application)).Take(128).ToArray();
@@ -57,6 +57,7 @@ public sealed partial class CharStore
     }
     private bool SaveGuildBook(GuildBook book)
     {
+        NormalizeGuildExtensions(book,DateTimeOffset.UtcNow);
         var next=_file.Stage();next.Guilds=book;
         try {SaveFile(next);return true;}
         catch(Exception error)when(error is IOException or UnauthorizedAccessException or MySqlConnector.MySqlException or InvalidOperationException) {
@@ -111,7 +112,7 @@ public sealed partial class CharStore
         lock(_gate) {
             GuildApplicationReply No(string reason)=>new(false,reason);
             if(!GuildActorCurrent(expected)||_file.Guilds is not {} current||target==expected.Id||
-                !current.Groups.TryGetValue(current.People.GetValueOrDefault(expected.Id)?.Guild??0,out var guild)||guild.Leader!=expected.Id)
+                !current.Groups.TryGetValue(current.People.GetValueOrDefault(expected.Id)?.Guild??0,out var guild)||!GuildExtensionRules.Can(guild,expected.Id,GuildExtensionRules.Approve))
                 return No("只有会长可以处理申请。");
             string key=$"{guild.Id}:{target}";
             if(current.Applications?.GetValueOrDefault(key) is not {} pending||pending.Group!=group||
@@ -135,7 +136,7 @@ public sealed partial class CharStore
         lock(_gate) {
             GuildApplicationReply No(string reason)=>new(false,reason);
             if(!GuildActorCurrent(inviter)||!GuildActorCurrent(target)||inviter.Id==target.Id||inviter.AccountId==target.AccountId||
-                _file.Guilds is not {} current||!current.Groups.TryGetValue(guild,out var group)||group.Leader!=inviter.Id||
+                _file.Guilds is not {} current||!current.Groups.TryGetValue(guild,out var group)||!GuildExtensionRules.Can(group,inviter.Id,GuildExtensionRules.Invite)||
                 current.People.GetValueOrDefault(inviter.Id)?.Guild!=guild)return No("邀请人会籍或权限已变化。");
             var member=GuildCN.Roll(current.People.GetValueOrDefault(target.Id)??new(),now);
             if(member.Guild!=0||member.Left>=GuildCN.Period(now).Day)return No("该角色当前不能加入公会。");

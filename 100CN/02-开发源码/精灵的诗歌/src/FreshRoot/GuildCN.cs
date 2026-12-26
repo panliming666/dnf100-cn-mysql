@@ -15,16 +15,21 @@ internal sealed record GuildMember(int Guild=0, int Left=-1, int Login=-1, int S
 internal sealed record GuildExpiry(int Week,int Count);
 internal sealed record GuildGroup(int Id, string Name, int Leader, int Created, string Notice="",
     int Xp=0, int Funds=0, int Crystals=0, int Tier=1, long Promotion=0, int Wins=0,
-    string Introduction="",byte JoinMode=0,uint Tags=0);
+    string Introduction="",byte JoinMode=0,uint Tags=0)
+{
+    public GuildExtension Extension {get;init;}=new();
+}
 internal sealed record GuildApplication(int Guild,int Character,string Account,string Message,byte Group,long Created);
 internal sealed record GuildDirectoryEntry(GuildGroup Group,CharRow Leader,int Members);
 internal sealed record GuildApplicationReply(bool Ok,string Message,GuildDirectoryEntry? Guild=null,bool Joined=false,CharRow? Target=null);
 internal sealed record GuildBook(int Serial,Dictionary<int,GuildGroup> Groups,Dictionary<int,GuildMember> People,
     Dictionary<string,GuildApplication>? Applications=null)
 {
+    public Dictionary<string,GuildAccountDay> EnvelopeAccounts {get;init;}=[];
     internal static GuildBook Empty()=>new(0,[],[]);
-    internal GuildBook Copy()=>new(Serial,new(Groups),new(People),Applications==null?[]:new(Applications));
+    internal GuildBook Copy()=>new(Serial,new(Groups),new(People),Applications==null?[]:new(Applications)){EnvelopeAccounts=new(EnvelopeAccounts)};
 }
+internal sealed record GuildAccountDay(int Day,int Spent=0,int Taken=0);
 internal sealed record GuildView(int Character,GuildGroup Group, GuildMember Self, CharRow Leader,
     (CharRow Row,GuildMember Member)[] Members, int Coins);
 internal enum GuildAction

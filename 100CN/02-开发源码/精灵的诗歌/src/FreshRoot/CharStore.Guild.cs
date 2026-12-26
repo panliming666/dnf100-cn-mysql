@@ -19,7 +19,7 @@ public sealed partial class CharStore
             var leader=roster.FirstOrDefault(c=>c.Id==group.Leader);
             var me=roster.FirstOrDefault(c=>c.Id==row.Id&&c.AccountId==row.AccountId);
             if(me==null||leader==null)return null;
-            return new(row.Id,GuildCN.Roll(group,now.ToUnixTimeSeconds()),GuildCN.Roll(m,now),leader,
+            return new(row.Id,RollGuildStatistics(GuildExtensionRules.Advance(GuildCN.Roll(group,now.ToUnixTimeSeconds()),now.ToUnixTimeSeconds()),b,now),GuildCN.Roll(m,now),leader,
                 roster.OrderByDescending(c=>c.Id==group.Leader).ThenBy(c=>c.Slot)
                     .Select(c=>(c,GuildCN.Roll(b.People[c.Id],now))).ToArray(),GuildCN.Coins(me));
         }
@@ -87,6 +87,7 @@ public sealed partial class CharStore
             GuildReply Save(string message)
             {
                 b.People[who]=m;
+                NormalizeGuildExtensions(b,now);
                 var next=_file.StageRoster();
                 next.Guilds=b; next.Characters[index]=row;
                 try {SaveFile(next);}
@@ -165,15 +166,16 @@ public sealed partial class CharStore
                     return Save(owner?"公会已解散，次日早上 6 点后可以重新建会。":"已退出公会，次日早上 6 点后可重新加入。");
                 case GuildAction.Delegate:
                 case GuildAction.Expel:
-                    if(!owner)return No("仅会长可操作。");
+                    if(op==GuildAction.Delegate?!owner:!GuildExtensionRules.Can(g,who,GuildExtensionRules.Kick))return No("当前职位没有该项权限。");
                     var target=_file.Characters.FirstOrDefault(c=>people.Contains(c.Id)&&c.Id!=who&&
                         c.Name==text);
                     if(target==null)return No("请选择本公会的另一名角色。");
+                    if(op==GuildAction.Expel && GuildExtensionRules.Grade(g,who)>=GuildExtensionRules.Grade(g,target.Id))return No("不能移除同级或更高职位成员。");
                     if(op==GuildAction.Delegate)g=g with {Leader=target.Id};
                     else b.People[target.Id]=Exit(GuildCN.Roll(b.People[target.Id],now),false);
                     return Commit(op==GuildAction.Delegate?$"已转让给 {text}。":$"已移除 {text}。");
                 case GuildAction.Announce:
-                    if(!owner||!GuildCN.Line(text,160))return No("只有会长可以发布公告，最多 80 个汉字。");
+                    if(!GuildExtensionRules.Can(g,who,GuildExtensionRules.Notice)||!GuildCN.Line(text,160))return No("需要公告权限，公告最多 80 个汉字。");
                     g=g with {Notice=text};return Commit("公会公告已更新。");
                 case GuildAction.Memo:
                     if(!GuildCN.Line(text,28))return No("留言请控制在 14 个汉字内。");

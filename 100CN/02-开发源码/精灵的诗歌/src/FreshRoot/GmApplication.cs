@@ -47,6 +47,10 @@ public sealed class GmApplication
 		{
 		case "operating-settings":
             return _store.OperatingRules(true);
+        case "guild-management":return _store.GuildManagement();
+        case "client-view-settings":return _store.ClientViews();
+        case "client-view-settings-update":return _store.SaveClientViews(payload.Deserialize<ClientViewSettings>(OperatingSettings.Json)??throw new InvalidDataException("显示设置不完整。"));
+        case "guild-management-update":return await _game.EditGuildManagementAsync(payload);
         case "operating-settings-update":
             return _store.SaveOperatingRules(payload.Deserialize<OperatingSettings>(OperatingSettings.Json)
                 ??throw new InvalidDataException("运营配置不完整。"));

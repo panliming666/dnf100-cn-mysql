@@ -68,6 +68,11 @@ public sealed class GameSession
     internal ulong LastMasteryExperience;
 
 	public int Peer;
+    internal bool DuelRoomActive;
+    internal Dictionary<uint,GuildCircle> LastGuildCircles=[];
+    internal ushort PracticeRoom;
+    internal byte PracticeMode;
+    internal byte[]? PracticeRequest;
 
 	public int GamePort;
     public bool RaidWaiting;
@@ -196,6 +201,9 @@ public sealed class GameSession
 	public bool NeedTownAvatarResend = false;
 
 	public uint DungeonId;
+    internal readonly string GuildRequestPrefix=Guid.NewGuid().ToString("N");
+    internal ushort GuildSequence;
+    internal int GuildEpoch;
     internal (int Character,uint Dungeon,long Tick,byte[] Body)? PreviousEventSkill;
     internal (int Character,uint Dungeon,uint Room,long At,int Count)? PaidSkillCubes;
 

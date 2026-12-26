@@ -58,6 +58,7 @@ public sealed partial class CharStore
             int initialCargo=_file.AccountCargoCapacity.GetValueOrDefault(expected.AccountId),accountCargo=initialCargo;
             var contracts=new List<GiftCatalog.Reward>();
             BattlePassState? pass=null;
+            GuildBook? guildLedger=null;
             foreach(var line in cart.Lines) {
                 CashShopCatalog.Offer? offer=null;bool avatar=false;
                 if(CashShopCatalog.TryGet(line.Product,out var item)&&item!=null) {
@@ -97,6 +98,16 @@ public sealed partial class CharStore
                 }
                 if(offer.Cera<=0)return null;
                 if(offer.Cera>GetCera(row)){error=11;return null;}
+                if(GuildEnvelopes.TryGetValue((uint)offer.Item,out var envelope))
+                {
+                    if(offer.Count!=1||offer.Cera!=envelope.Cera||cart.Currency!=0)return null;
+                    guildLedger??=(_file.Guilds??GuildBook.Empty()).Copy();
+                    int guildDay=GuildCN.Period(now).Day;
+                    var old=guildLedger.EnvelopeAccounts.GetValueOrDefault(row.AccountId);
+                    var daily=old?.Day==guildDay?old:new GuildAccountDay(guildDay);
+                    if(daily.Spent>50000-envelope.Cera)return null;
+                    guildLedger.EnvelopeAccounts[row.AccountId]=daily with{Spent=daily.Spent+envelope.Cera};
+                }
                 if(ServiceProduct(line.Product)) {
                     if(!KnownDevilOffer(line.Product,offer)||RenewDevilService(terms,line.Product,1,now) is not {} renewed)return null;
                     terms=renewed;row=row with {StateJson=WithCera(row.StateJson,GetCera(row)-(int)offer.Cera)};continue;
@@ -133,6 +144,7 @@ public sealed partial class CharStore
             }
             if(row.StateJson==expected.StateJson||FatigueDay(now)!=FatigueDay(DateTimeOffset.UtcNow))return null;
             var next=_file.StageRoster();next.Characters[index]=row;
+            if(guildLedger!=null)next.Guilds=guildLedger;
             if(pass!=null)
             {
                 if(!ActivitySwitches.Enabled(2520))return null;

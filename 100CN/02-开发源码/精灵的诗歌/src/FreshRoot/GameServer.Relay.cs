@@ -53,6 +53,7 @@ public sealed partial class GameServer
 
     private bool RelayMembers(GameSession from, GameSession to)
     {
+        if(CurrentPlayer(from)&&CurrentPlayer(to)&&from.Stream!=null&&to.Stream!=null&&_duels.MayRelay(from,to))return true;
         if (!CurrentPlayer(from) || !CurrentPlayer(to) || from.Stream==null || to.Stream==null || from == to || from.PartyId == 0 ||
             from.PartyId != to.PartyId || from.GamePort != to.GamePort || from.DungeonId != to.DungeonId) return false;
         bool fromBattle=from.Phase is "Dungeon" or "DungeonSelect",toBattle=to.Phase is "Dungeon" or "DungeonSelect";
@@ -105,8 +106,9 @@ public sealed partial class GameServer
                     bool discovery = target == 0;
                     if (discovery)
                     {
-                        var members = _parties.Members(owner.PartyId);
-                        int sourceSlot = members.FindIndex(m => m.Item1 == owner.Account && m.Item2 == (uint)owner.Selected!.Id);
+                        var duel=_duels.Members(owner);
+                        var members = duel.Length>0?duel.Select(p=>(p.Account,(uint)p.Selected!.Id)).ToList():_parties.Members(owner.PartyId);
+                        int sourceSlot = duel.Length>0?_duels.SourceSlot(owner):members.FindIndex(m => m.Item1 == owner.Account && m.Item2 == (uint)owner.Selected!.Id);
                         // Captured 34-byte bootstrap: native type2, payload size12,
                         // source slot@20 (4B88E65), stream slot0@21. This is the
                         // bounded initial discovery control, not arbitrary data.

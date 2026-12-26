@@ -47,7 +47,7 @@ public sealed partial class CharStore
         int cost=WeaponCraftCN.Cost(row,weapon,old.Forge,portable);
         if (cost<=0 || !ConsumeCraft(bag,source,material,cost)) return null;
         // No upgrade loss on a failed forge. The energy or furnace is still spent.
-        bool ok=RandomNumberGenerator.GetInt32(10000)<WeaponCraftCN.Success[old.Forge];
+        bool ok=RandomNumberGenerator.GetInt32(10000)<Math.Min(10000,WeaponCraftCN.Success[old.Forge]+GuildCraftBonus(row,4)*100);
         var next=ok ? old with {Forge=(byte)(old.Forge+1)} : old;
         var saved=SaveUpgrade(row,root,bag,key,next);
         return saved==null ? null : new(saved,source,bag.FirstOrDefault(i=>i.Slot==source).Count,

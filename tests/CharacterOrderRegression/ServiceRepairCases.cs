@@ -15,6 +15,8 @@ internal static class ServiceRepairCases
     }
     internal static void Rules(Action<bool,string> check)
     {
+        UpstreamFollowupCases.Rules(check);
+        FreeDuelCases.Rules(check);
         var row=new CharRow(17,"synthetic",0,"Role",100,0,"{}");
         var s=new GameSession{Selected=row,Phase="Town",Town=38,Area=1,X=450,Y=235};
         var start=Convert.FromHexString("C201EB00026E00030000000000");

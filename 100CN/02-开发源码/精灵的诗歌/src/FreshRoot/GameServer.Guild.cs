@@ -27,8 +27,9 @@ public sealed partial class GameServer
     private static bool GuildHall(GameSession s)=>s.Phase=="Town"&&s.Town==8&&s.Area==0;
     private async Task GuildShowAsync(Stream stream,GameSession s,GuildView view,bool rankChanged=false)
     {
-        if(rankChanged)await SendAsync(stream,s,0,127,[(byte)(view.Character==view.Group.Leader?1:4)],"guild-rank127");
+        if(rankChanged)await SendAsync(stream,s,0,127,[GuildExtensionRules.Grade(view.Group,view.Character)],"guild-rank127");
         await SendAsync(stream,s,0,70,Packets.GuildInfo(view,ChannelOp1For(s)[7],GuildPresence),"guild-info70");
+        await PublishGuildExtensionAsync(stream,s,view);
     }
     private async Task GuildInventoryAsync(Stream stream,GameSession s,CharRow before,GuildReply result)
     {
@@ -256,6 +257,7 @@ public sealed partial class GameServer
 
     private async Task<bool> TryGuildAsync(Stream stream,GameSession s,ushort op,byte[] body)
     {
+        if(await TryExtendedGuildAsync(stream,s,op,body))return true;
         if(op==151){await HandleGuildInviteAsync(stream,s,body);return true;}
         if(op==152){await HandleGuildInviteAnswerAsync(stream,s,body);return true;}
         if(await TryGuildDirectoryAsync(stream,s,op,body))return true;

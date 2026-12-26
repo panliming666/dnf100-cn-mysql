@@ -30,7 +30,7 @@ internal static partial class EmblemRecipesCN
     internal static string Name(uint id) => id==Fragments ? "劣化的徽章碎片" :
         Source.Value.Names.GetValueOrDefault(id) ?? $"徽章 {id}";
 
-    internal static bool Compound(int job,uint[] materials,Dictionary<uint,int> results)
+    internal static bool Compound(int job,uint[] materials,Dictionary<uint,int> results,int guildBonus=0)
     {
         var rules=Source.Value;
         if (materials.Length is <2 or >5 ||
@@ -38,7 +38,30 @@ internal static partial class EmblemRecipesCN
             !materials.All(i=>rules.Grades.GetValueOrDefault(i)==grade) ||
             !rules.Recipes.TryGetValue(grade,out var formulas) ||
             materials.Length>formulas.Length+1) return false;
-        return Roll(job,formulas[materials.Length-2],results);
+        return Roll(job,formulas[materials.Length-2],results,0,grade,guildBonus);
+    }
+
+    // Add percentage points only to outcomes above the input grade. Existing
+    // higher-grade outcomes keep their relative weights; no new pool is invented.
+    internal static int[] CompoundWeights(int[] weights,bool[] improved,int bonus)
+    {
+        if(weights.Length!=improved.Length||weights.Any(w=>w<0))throw new ArgumentException("Invalid emblem weights");
+        var output=weights.Select(w=>checked(w*100)).ToArray();long good=0,bad=0;
+        for(int i=0;i<output.Length;i++){if(improved[i])good+=output[i];else bad+=output[i];}
+        if(good==0||bad==0)return output;
+        long transfer=Math.Min(bad,(good+bad)*Math.Clamp(bonus,0,10)/100),goodAt=0,badAt=0;
+        for(int i=0;i<output.Length;i++)
+        {
+            if(improved[i]){long at=goodAt;goodAt+=output[i];output[i]+=(int)(goodAt*transfer/good-at*transfer/good);}
+            else{long at=badAt;badAt+=output[i];output[i]-=(int)(badAt*transfer/bad-at*transfer/bad);}
+        }
+        return output;
+    }
+    private static int LowestGrade(int booster,int depth=0)
+    {
+        var rules=Source.Value;if(depth>3)return 0;if(booster==PlatinumBooster)return 4;
+        if(rules.Pools.TryGetValue(booster,out var pool))return pool.Select(id=>rules.Grades.GetValueOrDefault(id)).DefaultIfEmpty(0).Min();
+        return rules.Weighted.TryGetValue(booster,out var group)?group.Picks.Select(p=>LowestGrade(p.Booster,depth+1)).DefaultIfEmpty(0).Min():0;
     }
 
     // avatardisjointinfo_chn.etc: 10, 20 or 120 base points. Apply each
@@ -62,7 +85,7 @@ internal static partial class EmblemRecipesCN
 
     // Outer booster chooses a pool. [stackable] and [charactor] rows in
     // these CN tables have equal weights of 100 and give one emblem.
-    internal static bool Roll(int job,int booster,Dictionary<uint,int> results,int depth=0)
+    internal static bool Roll(int job,int booster,Dictionary<uint,int> results,int depth=0,int inputGrade=-1,int bonus=0)
     {
         var rules=Source.Value;
         if (depth>3 || job<0 || job>=rules.Platinum.Length) return false;
@@ -70,8 +93,10 @@ internal static partial class EmblemRecipesCN
         {
             for(int k=0;k<group.Draws;k++)
             {
-                int ticket=RandomNumberGenerator.GetInt32(group.Picks.Sum(p=>p.Weight));
-                var chosen=group.Picks.First(p=>(ticket-=p.Weight)<0);
+                int[] weights=bonus>0&&inputGrade>=0?CompoundWeights(group.Picks.Select(p=>p.Weight).ToArray(),group.Picks.Select(p=>LowestGrade(p.Booster)>inputGrade).ToArray(),bonus):group.Picks.Select(p=>p.Weight).ToArray();
+                int ticket=RandomNumberGenerator.GetInt32(weights.Sum()),index=0;
+                while((ticket-=weights[index])>=0)index++;
+                var chosen=group.Picks[index];
                 if (!Roll(job,chosen.Booster,results,depth+1)) return false;
             }
             return true;

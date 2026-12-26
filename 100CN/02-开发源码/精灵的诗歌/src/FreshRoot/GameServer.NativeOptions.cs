@@ -13,6 +13,7 @@ namespace FreshRoot;
 // sent at character selection carry different data from the account table.
 internal sealed record NativeCharacterOptions(byte[]? Values = null, byte[]? Bindings = null)
 {
+    public uint StoryLevel {get;init;}
     // C439/032F17A0 -> N376/03035F90. The 256 shorts include unset values.
     internal const int Size = 512;
     // C198/032F1D99 sends a counted string. N440/032F0473 reads < 1400 bytes.
@@ -146,6 +147,13 @@ internal sealed record NativeGameOptions
     // follow-up saves cannot publish changes rejected by a failed disk write.
     internal NativeGameOptions WithInput(ushort op,int? id,ReadOnlySpan<byte> body)
     {
+        if(op==1438&&id.HasValue&&body.Length==4)
+        {
+            var story=Character(id.Value);uint level=BinaryPrimitives.ReadUInt32LittleEndian(body);
+            if(level<=story.StoryLevel||level>100)return this;
+            var characters=Characters==null?new Dictionary<int,NativeCharacterOptions>():new(Characters);
+            characters[id.Value]=story with{StoryLevel=level};return this with{Characters=characters};
+        }
         if (op==1932)
         {
             // 002C1C70, 002C1F10. Two native choices, each with a "set" bit.

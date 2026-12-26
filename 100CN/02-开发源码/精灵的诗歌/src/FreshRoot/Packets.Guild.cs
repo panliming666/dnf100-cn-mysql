@@ -43,10 +43,10 @@ public static partial class Packets
         GuildText(w,view.Leader.Name,30);GuildText(w,view.Leader.Name,30);
         w.Write((ushort)view.Members.Count(m=>presence?.Invoke(m.Row.Id)!=null||presence==null&&m.Row.Id==view.Character));
         GuildText(w,g.Introduction,240);
-        string[] names=["会长","副会长","优秀会员","普通会员","新会员","临时会员"];
+        string[] names=Enumerable.Range(1,6).Select(n=>GuildExtensionRules.GradeName(g,n)).ToArray();
         for(int n=0;n<names.Length;n++)
         {
-            w.Write(n==0?0x7fffffff:0);
+            w.Write(GuildExtensionRules.Permissions(g,n+1));
             var label=new byte[24];Encoding.GetEncoding(54936).GetBytes(names[n]).CopyTo(label,0);
             w.Write(label);
         }
@@ -74,7 +74,7 @@ public static partial class Packets
                     w.Write((uint)row.Id);GuildText(w,row.Name,30);GuildText(w,member.Memo,30);
                     w.Write((ushort)row.Level);w.Write((byte)row.Job);w.Write(CharStore.GetGrowType(row));w.Write(live?.Group??group);
                     w.Write((byte)0);w.Write(live?.Channel??byte.MaxValue);w.Write((byte)0);w.Write((byte)0);
-                    w.Write((byte)(row.Id==view.Group.Leader?1:4));w.Write(0u);w.Write((uint)representatives[row.AccountId]);
+                    w.Write(GuildExtensionRules.Grade(view.Group,row.Id));w.Write(0u);w.Write((uint)representatives[row.AccountId]);
                     w.Write((byte)(row.Id==representatives[row.AccountId]?1:0));GuildText(w,"",30);
                     w.Write((byte)(live==null?1:0));w.Write(live?.Group??group);w.Write((ushort)0);
                     w.Write((uint)member.Points);w.Write(0u);w.Write((uint)Math.Clamp(member.Total,0,uint.MaxValue));w.Write((ushort)0);
@@ -95,7 +95,7 @@ public static partial class Packets
             w.Write(r.Id);GuildText(w,r.Name,30);GuildText(w,"",20);
             w.Write((ushort)(live?r.Id:0));
             w.Write((byte)r.Job);w.Write(CharStore.GetGrowType(r));w.Write((byte)r.Level);
-            w.Write(live);w.Write(online?.Channel??(byte)(live?1:255));w.Write((byte)(r.Id==v.Group.Leader?1:4));
+            w.Write(live);w.Write(online?.Channel??(byte)(live?1:255));w.Write(GuildExtensionRules.Grade(v.Group,r.Id));
             w.Write(live);w.Write(region);w.Write(person.Points);w.Write(person.Monthly);
             w.Write((byte)0);GuildText(w,person.Memo,30);w.Write(false);
             w.Write(region);w.Write((byte)0);w.Write(live);
@@ -110,7 +110,7 @@ public static partial class Packets
         if(op==1447)foreach(var (r,_) in v.Members)
         {
             w.Write(region);GuildText(w,r.Name,49);
-            w.Write((byte)(r.Id==v.Group.Leader?1:4));w.Write((byte)r.Level);w.Write(presence==null?r.Id==who:presence(r.Id)!=null);
+            w.Write(GuildExtensionRules.Grade(v.Group,r.Id));w.Write((byte)r.Level);w.Write(presence==null?r.Id==who:presence(r.Id)!=null);
         }
     });
 }

@@ -236,6 +236,8 @@ public sealed partial class GameServer
                             throw;
                         }
 						ushort op = tuple.Item2;
+                        if(session.GuildSequence>60000 && tuple.Item3<1000)session.GuildEpoch++;
+                        session.GuildSequence=tuple.Item3;
                         if (op == 37) session.RoomLoad?.Received();
 						byte[] body = tuple.Item4;
                         if (retryLoginOwner) RecheckLoginOwner(session, op, ref retryLoginOwner);
@@ -277,6 +279,7 @@ public sealed partial class GameServer
                 try { await RecordFestivalTimeAsync(session,leaving:true); }
                 catch (Exception ex) { _log.Write("event-playtime-close "+ex.GetType().Name); }
                 await ClearPlayerTradeAsync(session);
+                await LeaveFreeDuelAsync(session);
 				await TryIssueDamagedCompassMailAsync(session);
 				session.Stream = null;
                 await ClearPartyOnDisconnectAsync(session);
@@ -293,6 +296,8 @@ public sealed partial class GameServer
 
     private Task SendAsync(Stream stream, GameSession s, byte cls, ushort op, byte[] body, string what, bool compressed = false)
     {
+        if(cls==0&&op==1370&&s.Selected is {} story)body=BitConverter.GetBytes(_store.StoryLevel(story));
+        if(cls==0&&op==342&&!compressed)body=CompletedForChannel(s,body);
         if(cls==0 && op==561 && !compressed && body is [0,0,0,0] && s.Selected is {} row)
             return SendQuestSnapshotAsync(stream,s,row,body,what,"empty-active-completed342");
         return SendPacketsAsync(stream,s,cls,op,body,what,compressed);
@@ -570,6 +575,7 @@ public sealed partial class GameServer
         byte value = (array[157] = (byte)(s.Selected?.Level ?? 1));
 		FillMode0Shoulder(array, s);
         ExpertJobs.WriteScene(array, s.Selected);
+        WriteGuildScene(array,s);
         WriteExpeditionDisguise(array,s);
         WriteSpeechStanding(array,s);
         WriteSceneMood(array, s.Selected);
@@ -604,6 +610,7 @@ public sealed partial class GameServer
         byte value = (array[157] = (byte)(s.Selected?.Level ?? 1));
 		FillMode0Shoulder(array, s);
         ExpertJobs.WriteScene(array, s.Selected);
+        WriteGuildScene(array,s);
         WriteExpeditionDisguise(array,s);
         WriteSpeechStanding(array,s);
         WriteSceneMood(array, s.Selected);
@@ -2510,6 +2517,9 @@ public sealed partial class GameServer
             return;
         }
         if(await TryPlayerTradeAsync(stream,s,op,body))return;
+        if(await TryFreeDuelAsync(stream,s,op,body))return;
+        if(op==1438&&CurrentPlayer(s)&&body.Length<=32)
+        {if(!_store.ClientViews().HideStory)_store.SaveNativeOptions(s.Account,s.Selected.Id,1438,BitConverter.GetBytes((uint)s.Selected.Level));return;}
         if(await TryNativeAuctionAsync(stream,s,op,body))return;
         await MaybeAutomaticCardAsync(stream,s,DateTimeOffset.UtcNow);
         if(await HandleOculusMovieAsync(stream,s,remote,op,body))return;
@@ -5145,6 +5155,7 @@ public sealed partial class GameServer
             if(await HandleEnlightenmentSceneDeathAsync(stream,s,body))break;
             if(await HandleSirocoStoryDeathAsync(stream,s,body))break;
             if(await HandleStorySceneActorAsync(stream,s,body))break;
+            if(await HandleStormCleanupAsync(stream,s,body))break;
             if (HoldStoryObject(s,body)) break;
 			if (s.Phase != "Dungeon" || body.Length < 4) break;
 			int off16 = 0;
@@ -5453,6 +5464,7 @@ public sealed partial class GameServer
 			}
 			if(killedInRoom.Add(sid) && killedInRoom.Count==1 && !sceneRemoval)
                 await CombatWearAsync(stream,s);
+            await FlushStormCleanupAsync(stream,s);
             if(!sceneRemoval) s.Expedition?.Defeated(s);
             s.Abaddon?.NoteKill(s,sid);
             if (!sceneRemoval) s.Neo?.Defeat(s,sid);
@@ -6178,6 +6190,13 @@ public sealed partial class GameServer
 			break;
 		case 117:
 		{
+            if(StormLane.Is(s.DungeonId))
+            {
+                if(body.Length<4 || !CurrentPlayer(s))break;
+                ushort actor=System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(body.AsSpan(2));
+                await SendAsync(stream,s,0,115,[1,(byte)(StormCleanup.BossConfirmed(s,actor)?1:0),(byte)actor,(byte)(actor>>8)],"storm-boss-check115");
+                break;
+            }
             if (s.SoulRush!=null || s.Dazzle!=null || s.Grave!=null || s.Land!=null) break;
             if (ElfForest.Find(s.DungeonId) != null && s.ForestRun is not { Won:true, Paid:true }) break;
             if (s.SoulTournament != null) break;
@@ -6769,6 +6788,7 @@ public sealed partial class GameServer
 	{
         // Town38/area1 is each character's private Seria room. Membership
         // in the same party does not grant shared scene visibility there.
+        if(a.DuelRoomActive||b.DuelRoomActive)return false;
         if ((a.Town == 38 && a.Area == 1) || (b.Town == 38 && b.Area == 1)) return false;
 		if (a != b && a.Selected != null && b.Selected != null && a.Stream != null && b.Stream != null && a.Phase == "Town" && b.Phase == "Town" && a.GamePort == b.GamePort && a.Town == b.Town)
 		{

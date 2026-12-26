@@ -165,6 +165,7 @@ public sealed partial class CharStore
         if (weapon && to==11) failure=Math.Max(0,failure-c11);
         if (weapon && to==12) failure=Math.Max(0,failure-c12);
         failure=MonthlyCraftFailure(row,false,failure);
+        failure=GuildCraftFailure(row,3,failure);
         bool ok=RandomNumberGenerator.GetInt32(100000)>=failure;
         int nextLevel=old.Upgrade;
         byte result=0;

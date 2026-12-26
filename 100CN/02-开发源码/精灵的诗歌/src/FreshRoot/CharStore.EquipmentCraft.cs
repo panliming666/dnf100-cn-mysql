@@ -311,6 +311,7 @@ public sealed partial class CharStore {
     returns.Add(((ushort)place.Slot,3244,(uint)quantity));
    }
    failure=MonthlyCraftFailure(expected,true,failure);
+   failure=GuildCraftFailure(expected,8,failure);
    if(System.Security.Cryptography.RandomNumberGenerator.GetInt32(100000)>=failure)nextLevel++;
    else
    {

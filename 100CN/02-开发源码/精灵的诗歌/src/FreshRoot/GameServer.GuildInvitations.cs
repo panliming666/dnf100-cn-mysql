@@ -28,7 +28,7 @@ public sealed partial class GameServer
         if(targets.Length!=1) {await Reject();return;}
         var target=targets[0];
         if(target.Selected is not {} recipient||target==from||recipient.AccountId==origin.AccountId||target.Phase!="Town"||target.GamePort!=from.GamePort) {await Reject();return;}
-        if(_store.GuildFor(origin,DateTimeOffset.UtcNow) is not {} guild||guild.Group.Leader!=origin.Id) {await Reject(36);return;}
+        if(_store.GuildFor(origin,DateTimeOffset.UtcNow) is not {} guild||!GuildExtensionRules.Can(guild.Group,origin.Id,GuildExtensionRules.Invite)) {await Reject(36);return;}
         if(_store.GuildFor(recipient,DateTimeOffset.UtcNow)!=null) {await Reject(39);return;}
         if(guild.Members.Length>=GuildCN.MemberLimit) {await Reject(38);return;}
         long now=Environment.TickCount64;bool reserved;

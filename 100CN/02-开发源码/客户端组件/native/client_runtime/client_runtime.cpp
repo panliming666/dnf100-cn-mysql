@@ -14,12 +14,14 @@
 //   * never call file/Win32 IO from the frame callback thread
 
 #define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
 #include <windows.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <stdarg.h>
 #include <stdlib.h>
 #include "us100_client_api.h"
+#include "client_features.h"
 #if defined(CN100_SHORTCUTS)
 #include "shortcut_host.h"
 #endif
@@ -995,6 +997,11 @@ static DWORD WINAPI HeartbeatThread(LPVOID)
         if (g_shutdown) break;
 
         ModulesTick();
+        {
+            HWND window=GameWindow();ClientFeatures::Tick(window);
+            bool ready=window&&GetForegroundWindow()==window&&IsWindowEnabled(window)&&!IsIconic(window);
+            ClientFeatures::Repeat(window,ready);
+        }
 #if !defined(CN100_SHORTCUTS)
         FlushNetSamples();
 
@@ -1052,6 +1059,7 @@ static DWORD WINAPI InitThread(LPVOID)
     }
 
     MultiInstance::Install(g_base);
+    ClientFeatures::Start(reinterpret_cast<BYTE*>(g_base));
     // 典藏单机版只使用本区模块，不再启动旧版可选功能包。
 
     if (!InstallFrameHook())
@@ -1106,7 +1114,7 @@ static int32_t __cdecl Api_Enqueue(Us100TaskFn fn, void* ctx) { return EnqueueTa
 static uint32_t __cdecl Api_QueueDepth(void) { return (uint32_t)g_taskCount; }
 static void* __cdecl Api_ModuleBase(void) { return g_base; }
 static int32_t __cdecl Api_HookCount(void) { return g_hooked ? 1 : 0; }
-static int32_t __cdecl Api_Shutdown(void) { InterlockedExchange(&g_shutdown, 1); ModulesStop(); RemoveNetTap(); RemoveFrameHook(); return US100_OK; }
+static int32_t __cdecl Api_Shutdown(void) { InterlockedExchange(&g_shutdown, 1); ClientFeatures::Stop(); ModulesStop(); RemoveNetTap(); RemoveFrameHook(); return US100_OK; }
 static int32_t __cdecl Api_Reserved(void) { return 0; }
 
 static const Us100ClientApi g_api = {

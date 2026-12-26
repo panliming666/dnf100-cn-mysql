@@ -81,6 +81,20 @@ public sealed class ChannelTable
         // 只给已存在的团本补独立入口，不改本机脚本或占用用户已定义的频道号。
         text = WithSquadChannel(text,113,67,68,"希洛克小队","siroco_squad",100000447,30);
         text = WithSquadChannel(text,109,76,78,"奥兹玛小队","ozma_squad",400001556,5);
+        // The frozen N1 channel fields are one-byte protobuf varints. Keep
+        // these local directory IDs below 128; native behavior comes from Type.
+        foreach(var (id,type,name) in new[]{(125,13,"自由练习场"),(126,8,"无双决斗场")})
+        {
+            if(Regex.IsMatch(text,@"(?m)^\s*\d+\s+`[^`]+`\s+"+type+@"\s+"))continue;
+            string row=$"{id} `{name}` {type} `none` 0 0 0 0 0 0 0 0 0 0 0 ``\n";
+            var group=Regex.Match(text,@"\[server\]\s*99\s*\r?\n(.*?)\[/server\]",RegexOptions.Singleline);
+            if(group.Success)
+            {
+                if(Regex.IsMatch(group.Groups[1].Value,@"(?m)^\s*"+id+@"\s+"))continue;
+                text=text.Insert(group.Index+group.Length-"[/server]".Length,row);
+            }
+            else text+="\n[server]\n99\n"+row+"[/server]\n";
+        }
 		ScriptText = BuildScriptText(text);
 		List<ChanDef> list = new List<ChanDef>();
 		foreach (Match item in Regex.Matches(text, "\\[server\\](.*?)\\[/server\\]", RegexOptions.IgnoreCase | RegexOptions.Singleline))
@@ -138,6 +152,8 @@ public sealed class ChannelTable
 		{
 			list2.Add(new ChanEndpoint(item4, Assign(item4)));
 		}
+        // Append PvP bindings without renumbering existing game ports.
+        foreach(var duel in source.Where(d=>d.Type is 13 or 8))list2.Add(new(duel,Assign(duel)));
 		Endpoints = list2;
 		DirectoryEndpoints = list2.Where((ChanEndpoint e) => e.Def.Group != 98 && e.Def.Dungeon != "[stormpass]").ToArray();
 		GroupOrder = DirectoryGroupOrder.Where((uint g) => DirectoryEndpoints.Any((ChanEndpoint e) => e.Def.Group == g))

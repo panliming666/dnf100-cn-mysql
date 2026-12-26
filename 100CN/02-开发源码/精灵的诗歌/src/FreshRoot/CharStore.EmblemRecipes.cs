@@ -101,7 +101,7 @@ public sealed partial class CharStore
         if (root==null || bag.Select(i=>i.Slot).Distinct().Count()!=bag.Count) return null;
         var gains=new Dictionary<uint,int>();
         error="请选择同档可合成的常规徽章。白金或玲珑每次需要两枚。";
-        if (!EmblemRecipesCN.Compound(row.Job,inputs.Select(i=>i.Item).ToArray(),gains)) return null;
+        if (!EmblemRecipesCN.Compound(row.Job,inputs.Select(i=>i.Item).ToArray(),gains,GuildCraftBonus(row,6))) return null;
         return SaveEmblemGains(row,root,bag,gains,19,out error);
     }
 }

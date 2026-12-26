@@ -328,9 +328,17 @@ extern "C" __declspec(dllexport) void __cdecl US100ShortcutsTick(const ShortcutH
             host->log("[shortcuts] invalid key file, sale and disassembly disabled");
         }
     }
-    PumpTip(host->foreground);
+    static ULONGLONG preferenceAt=0;static bool shortcutsOn=true,hudOn=true;
+    if(GetTickCount64()>=preferenceAt){
+        preferenceAt=GetTickCount64()+1000;auto path=KeyFile();auto pos=path.find_last_of(L'\\');
+        path=path.substr(0,pos+1)+L"client-features.ini";
+        shortcutsOn=GetPrivateProfileIntW(L"Features",L"Shortcuts",1,path.c_str())!=0;
+        hudOn=GetPrivateProfileIntW(L"Features",L"Hud",1,path.c_str())!=0;
+    }
+    if(hudOn)PumpTip(host->foreground);else if(tip)ShowWindow(tip,SW_HIDE);
     GameNotice::Poll(*host);
     WideClient::Poll(*host);
+    if(!shortcutsOn){Settings::Shutdown();previous=nullptr;return;}
     if (Settings::Pump(*host)) return;
     if (!GameReady(host->foreground)) { previous = nullptr; return; }
     int action = ReadShortcut(host->foreground);

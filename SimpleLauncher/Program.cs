@@ -41,7 +41,9 @@ internal sealed class LoginWindow:Form
         var passLabel=new Label{Text="密码",Location=new(28,113),AutoSize=true};Controls.Add(passLabel);
         account.SetBounds(88,62,340,32);password.SetBounds(88,108,340,32);
         login.SetBounds(28,161,136,37);register.SetBounds(176,161,120,37);gm.SetBounds(308,161,120,37);
-        status.SetBounds(28,216,400,65);Controls.AddRange([account,password,login,register,gm,status]);AcceptButton=login;
+        status.SetBounds(28,238,400,52);Controls.AddRange([account,password,login,register,gm,status]);AcceptButton=login;
+        var features=new Button{Text="客户端功能",Location=new(28,202),Size=new(136,30)};Controls.Add(features);
+        features.Click+=(_,_)=>{try{using var dialog=new ClientFeaturesWindow(Path.Combine(root,"客户端"));dialog.ShowDialog(this);}catch(Exception e){status.Text=e.Message;}};
         login.Click+=async(_,_)=>await ActionAsync(false);register.Click+=async(_,_)=>await ActionAsync(true);
         gm.Click+=(_,_)=>{
             try{using var doc=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(root,"connection.json")));
