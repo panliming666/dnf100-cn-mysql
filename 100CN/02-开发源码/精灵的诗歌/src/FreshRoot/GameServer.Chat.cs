@@ -72,6 +72,7 @@ public sealed partial class GameServer
         long now=Environment.TickCount64;
         if(sender.LastChatTick!=0&&now-sender.LastChatTick<250)return;
         sender.LastChatTick=now;
+        if(await TryLoopChatAsync(stream,sender,request))return;
         byte group=ChannelOp1For(sender)[7];
         if(_store.SpeechStanding(row)>=300) {
             await ActivityFeedbackAsync(stream,sender,"当前角色的发言受到限制。");return;

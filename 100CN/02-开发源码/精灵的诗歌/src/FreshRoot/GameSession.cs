@@ -8,6 +8,8 @@ namespace FreshRoot;
 
 public sealed class GameSession
 {
+    internal ushort CharacterOrderSequence;
+    internal CharacterOrderReplay? CharacterOrderReplay;
     internal SoloPerks Perks = SoloPerks.Legacy;
     internal uint PcRoomBuff;
 	public uint SirocoChainQuest;
@@ -80,6 +82,14 @@ public sealed class GameSession
     public bool ChannelEntryAreaPending;
     public bool InLoginRoom;
     internal long SeriaDoorSentUntil;
+    internal SeriaDoorMotion? SeriaMotion;
+    internal ExpertShop? ExpertShop;
+    internal (string Account,CharacterRenameRequest Request)? RenameReplay;
+    internal readonly Guid OperatingSession=Guid.NewGuid();
+    internal ushort OperatingSequence;
+    internal int OperatingEpoch;
+    internal readonly Dictionary<long,long> LoopViewed=new();
+    internal readonly Dictionary<string,(long Id,long Version,int Times,int Successes)> LoopRolls=new();
     internal uint SeriaEntryTown;
     internal bool AdventureRosterSent;
 

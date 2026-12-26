@@ -103,7 +103,7 @@ public sealed partial class GameServer {
      }
      pickupKey=receipt;
     }
-    var specialBefore=CharStore.GetTalismanItems(s.Selected);var before=CharStore.GetInventory(s.Selected);var row=_store.GrantDungeonLoot(s.Selected,pickupKey,new List<(long,long)>{(drop.Item,drop.Count)});if(row==null){await SendAsync(stream,s,1,43,Packets.Fail(22),"ground-full43");return true;}ApplyTicketRow(s,row);
+    var specialBefore=CharStore.GetTalismanItems(s.Selected);var before=CharStore.GetInventory(s.Selected);var row=_store.GrantDungeonLoot(s.Selected,pickupKey,new List<(long,long)>{(drop.Item,drop.Count)},pickupDungeon:s.DungeonId);if(row==null){await SendAsync(stream,s,1,43,Packets.Fail(22),"ground-full43");return true;}ApplyTicketRow(s,row);
     if(CharStore.IsRune(drop.Item)||CharStore.IsTalisman(drop.Item)){
      var next=CharStore.GetTalismanItems(row).FirstOrDefault(i=>i.Item==drop.Item&&specialBefore.All(old=>old.Slot!=i.Slot));
      if(next==null){await SendAsync(stream,s,1,43,Packets.Fail(22),"ground-stone-already-credited43");return true;}
@@ -133,6 +133,8 @@ public sealed partial class GameServer {
    foreach(var next in committedRows)
     await SendAsync(stream,s,0,14,Packets.UpdateItem14(next.Slot,next.ItemId,next.Count,
         CharStore.GetUnsealed(committedBag),CharStore.GetDurability(committedBag)),"ground-item14");
+  await DeliverOperatingMailAsync(s);await PublishPickupAnnouncementsAsync(stream,s);
+  await SendAsync(stream,s,0,53,Packets.CeraWallet53(CharStore.GetCera(s.Selected)),"pickup-wallet53");
   return true;
  }
  // The native movie result grants the saved draw automatically. If any

@@ -181,6 +181,7 @@ public sealed partial class GameServer
                     return;
                 }
                 run.Active.Remove(enemy.Actor);
+                run.WeightedKills+=enemy.Kind>=3?4:enemy.Kind>0?2:1;
                 s.Kills++;
                 var drops=AddModDrops(s,TrialLoot(s,enemy.Code));
                 if (drops.Count>0)
@@ -266,15 +267,24 @@ public sealed partial class GameServer
     {
         if (!CurrentPlayer(s) || s.Altar is not { Won:true } run ||
             !run.Current(s) || s.SettlementPublished) return;
-        var saved=_store.RecordSettlementProgress(s);
+        if(run.ElapsedMs==0)run.ElapsedMs=checked((uint)Math.Clamp((DateTimeOffset.UtcNow-s.DungeonEnteredAt).TotalMilliseconds,1,uint.MaxValue));
+        run.Prizes??=AltarRewardPlan.Draw(run.Ultimate,run.WeightedKills,Random.Shared,DungeonRewards.AltarCard);
+        var saved=_store.CommitAltarClear(s,run.Prizes);
         if (saved==null) return;
         ApplyTicketRow(s,saved);
         s.SettlementStarted=s.SettlementPublished=s.FreeCardClaimed=true;
+        run.CompletedAt=Environment.TickCount64;
         _store.RecordAdventureDungeon(s);
         await RecordEventClearAsync(stream,s,body);
         await SendAsync(stream,s,0,561,Packets.ActiveQuestList(
             QuestCatalog.EffectiveAccepted(s.Selected,s.AcceptedQuests),s.Selected),"altar-clear561");
-        await SendAsync(stream,s,0,261,new byte[]{1},"altar-exit261");
+        var best=new List<byte>();
+        uint personal=System.Text.Json.Nodes.JsonNode.Parse(s.Selected.StateJson)?["altar_best_ms"]?[s.DungeonId.ToString()]?.GetValue<uint>()??run.ElapsedMs;
+        foreach(uint value in new uint[]{run.ElapsedMs,(uint)run.MaxRounds,personal,(uint)run.MaxRounds,(uint)run.MaxRounds,0})Wire.PutU32(best,value);
+        await SendAsync(stream,s,0,208,best.ToArray(),"altar-best208");
+        await SendItemMain13Async(stream,s);
+        await SendAsync(stream,s,0,14,Packets.GoldWallet14((uint)CharStore.GetGold(s.Selected)),"altar-gold14");
+        await DeliverOperatingMailAsync(s);
     }
 }
 

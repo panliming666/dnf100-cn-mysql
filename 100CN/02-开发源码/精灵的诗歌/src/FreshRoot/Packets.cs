@@ -10934,7 +10934,9 @@ public static partial class Packets
 			CharRow charRow = chars[i];
 			Wire.PutU16(list, (ushort)i);
 			PutStr32Gbk(list, charRow.Name);
-			PutZ(list, 2);
+            var rename=CharacterRenameRequest.State(charRow);
+            PutU8(list,rename.Source!=0?(byte)1:(byte)0);
+            PutU8(list,rename.Source==2682290?(byte)1:(byte)0);
 			PutU8(list, (byte)charRow.Job);
             PutU8(list, CharStore.GetGrowType(charRow));
 			PutU8(list, (byte)charRow.Level);
@@ -10975,7 +10977,8 @@ public static partial class Packets
 			PutZ(list, 4);
 			Wire.PutU32(list, 0u);
 			Wire.PutU16(list, 1);
-			PutU8(list, 0);
+			// Native N2 roster tail +65 restores the preferred top-row slot on every login.
+			PutU8(list, charRow.FavoriteSlot);
 			PutZ(list, 2);
 		}
 		PutU8(list, 1);

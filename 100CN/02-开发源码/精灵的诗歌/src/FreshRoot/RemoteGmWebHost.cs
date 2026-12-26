@@ -29,12 +29,12 @@ internal sealed class RemoteGmWebHost : IDisposable
     private static readonly HashSet<string> Reads = new(StringComparer.Ordinal) {
         "status", "characters", "accounts", "gold-status", "cera-status", "fatigue-status", "inbox", "quests",
         "events-status", "gm-panel", "gm-counts", "gm-gear", "gm-history", "item-options", "quest-ticket-list", "receipt",
-        "full-receipt", "quest-preview", "task-list"
+        "full-receipt", "quest-preview", "task-list", "operating-settings", "operating-history"
     };
     private static readonly HashSet<string> Writes = new(StringComparer.Ordinal) {
         "create-account", "gold", "cera", "fatigue", "level", "mail", "gm-panel-edit", "quest-dungeons",
         "quest-complete", "quest-uncomplete", "events-update", "gm-count-set", "gm-count-reset", "gm-gear-set", "gm-undo", "quest-ticket-send",
-        "quest-level", "full-prepare", "full-mail", "task-edit"
+        "quest-level", "full-prepare", "full-mail", "task-edit", "operating-settings-update"
     };
     private readonly RemoteServerConfig config;
     private readonly GmApplication app;
@@ -91,8 +91,8 @@ internal sealed class RemoteGmWebHost : IDisposable
                     cookie = cookies.Split(';').Select(x => x.Trim()).FirstOrDefault(x => x.StartsWith("CN100GM=", StringComparison.Ordinal))?[8..] ?? "";
                 Session? session = null;
                 if (cookie.Length == 64 && sessions.TryGetValue(cookie, out var found) && found.Expires > DateTimeOffset.UtcNow) session = found;
-                if (request.Method == "GET" && request.Path is "/" or "/app.js" or "/management.js" or "/app.css") {
-                    string resource = request.Path switch { "/" => "index.html", "/app.js" => "app.js", "/management.js" => "management.js", _ => "app.css" };
+                if (request.Method == "GET" && request.Path is "/" or "/app.js" or "/management.js" or "/operating.js" or "/app.css") {
+                    string resource = request.Path switch { "/" => "index.html", "/app.js" => "app.js", "/management.js" => "management.js", "/operating.js" => "operating.js", _ => "app.css" };
                     using var file = Assembly.GetExecutingAssembly().GetManifestResourceStream("FreshRoot.RemoteGm." + resource)
                         ?? throw new FileNotFoundException("GM web resource missing.");
                     using var bytes = new MemoryStream(); await file.CopyToAsync(bytes, deadline.Token);
