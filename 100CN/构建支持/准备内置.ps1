@@ -43,7 +43,12 @@ function Test-RepairZip([string]$Path){
             if(!$e.Name){continue}
             $k=$e.FullName.Replace('\','/')
             if(!$all.ContainsKey($k) -or !$seen.Add($k)){return $false}
-            if((Get-InputStreamHash $e.Open()) -ne (Get-InputStreamHash ([IO.File]::OpenRead($all[$k])))){return $false}
+            try{
+                $entryHash=Get-InputStreamHash $e.Open()
+            }catch [IO.InvalidDataException]{
+                return $false
+            }
+            if($entryHash -ne (Get-InputStreamHash ([IO.File]::OpenRead($all[$k])))){return $false}
         }
         return ($seen.Count -eq $all.Count)
     }finally{$a.Dispose()}
