@@ -220,7 +220,8 @@ public sealed partial class GameServer
 					while (!ct.IsCancellationRequested)
 					{
 						                        var pendingFrame=Wire.ReadClientFrameAsync(stream,ct);
-                        while(!pendingFrame.IsCompleted){await Task.WhenAny(pendingFrame,Task.Delay(500,ct));ct.ThrowIfCancellationRequested();
+                        while(!pendingFrame.IsCompleted){await Task.WhenAny(pendingFrame,Task.Delay(
+                            session.SeriaMotion?.WaitMilliseconds(session,Environment.TickCount64)??500,ct));ct.ThrowIfCancellationRequested();
                             if(!pendingFrame.IsCompleted) await CheckLoginWaitAsync(stream, session);
                             if(!pendingFrame.IsCompleted) await CheckHeldSeriaDoorAsync(stream,session);
                             if(!pendingFrame.IsCompleted) await PublishAltarResultAsync(stream,session,Environment.TickCount64);
@@ -6578,10 +6579,10 @@ public sealed partial class GameServer
             await ActivateRenameAsync(stream,s,body);
             break;
         case 592:
-            CloseExpertShop(s,body);
+            await CloseExpertShopAsync(stream,s,body);
             break;
         case 591:
-            await SendAsync(stream,s,1,591,Packets.Fail(20),"expert-shop-target-rejected591");
+            await EnterExpertShopAsync(stream,s,body);
             break;
 		case 95:
 			await HandleMailboxExtractAsync(stream, s, body);
@@ -6777,6 +6778,8 @@ public sealed partial class GameServer
 
 	private async Task SyncTownPresenceAsync(GameSession source, ushort op, byte[] body, bool disconnected = false)
 	{
+        if(disconnected || source.Phase!="Town" || source.ExpertShop is {} shop &&
+           (shop.Town!=source.Town || shop.Area!=source.Area)) source.ExpertShop=null;
 		await _townGate.WaitAsync();
 		try
 		{
@@ -6844,6 +6847,8 @@ public sealed partial class GameServer
 				{
                     if (!SameActiveParty(target,peer) || !target.KnownTownActors.ContainsKey(peer.Selected.Id))
                         await SendTownPeerInfoAsync(target,peer);
+					if(peer.ExpertShop is {} stall)
+                        await SendToSessionAsync(target,0,525,stall.Notice((ushort)peer.Selected.Id),"town-peer-shop525");
 				}
 				if ((reload || !known.SetEquals(ids)) && (ids.Count > 0 || known.Count > 0))
 				{

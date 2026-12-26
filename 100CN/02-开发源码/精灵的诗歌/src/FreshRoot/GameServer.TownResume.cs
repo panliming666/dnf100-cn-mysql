@@ -127,7 +127,7 @@ public sealed partial class GameServer
     {
         if (s.SeriaMotion is not {} motion || !motion.Reached(s,Environment.TickCount64)) return;
         // Reuse the normal tutorial, ownership, channel and story gates.
-        if (!AtSeriaDoor(s,withDoorPosition:false)) return;
+        if (!AtSeriaDoor(s,withDoorPosition:false)) { s.SeriaMotion=null; return; }
         s.X=motion.X; s.Y=327;
         s.SeriaMotion=null;
         await ExitSeriaDoorAsync(stream,s);
@@ -159,8 +159,8 @@ public sealed partial class GameServer
         s.SeriaEntryTown=0;
         s.SeriaMotion=null;
         s.SeriaDoorSentUntil=Environment.TickCount64+2000;
-        RememberPublicTown(s);
         await SendTownAreaAsync(stream,s);
+        RememberPublicTown(s);
     }
 
     private static bool LateSeriaDoor(GameSession s,byte[] body) =>

@@ -25,8 +25,13 @@ internal sealed record SeriaDoorMotion(int Character,int X,int Y,int Speed,long 
         return x is >=363 and <513 && y is >=200 and <=372 && speed is >=1 and <=1000
             ? new(s.Selected.Id,x,y,speed,now) : null;
     }
-    internal bool Reached(GameSession s,long now) => s.Selected?.Id==Character &&
+    // S100 C623 speed is scaled: the captured speed=110 vertical walks cover
+    // 58/65/119 pixels in 363/401/730 ms (about 165 pixels/s), not 110.
+    internal long Due => Started+(Math.Max(0,327-Y)*2000L+3*Speed-1)/(3*Speed);
+    private bool Valid(GameSession s,long now) => s.Selected?.Id==Character &&
         s.Phase=="Town" && s.Town==38 && s.Area==1 && s.X==X && s.Y>=Y && s.Y<=372 &&
-        now>=Started && now-Started<=4000 &&
-        Y+Speed*(now-Started)/1000L>=327;
+        now>=Started && now-Started<=4000;
+    internal bool Reached(GameSession s,long now) => Valid(s,now) && now>=Due;
+    internal int WaitMilliseconds(GameSession s,long now) => Valid(s,now)
+        ? (int)Math.Clamp(Due-now,1,500) : 500;
 }

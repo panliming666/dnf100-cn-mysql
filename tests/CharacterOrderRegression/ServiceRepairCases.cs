@@ -21,6 +21,13 @@ internal static class ServiceRepairCases
         var motion=SeriaDoorMotion.Read(s,start,1000);
         check(motion!=null && !motion.Reached(s,1500) && motion.Reached(s,2000),"held-down start reaches the Seria portal without a key-up packet");
         check(!motion!.Reached(s,6000),"a stale movement cannot cause a later unsolicited town transition");
+        check(!motion.Reached(s,1557) && motion.Reached(s,1558) && motion.WaitMilliseconds(s,1500)==58,
+            "captured S100 vertical walk wakes at the doorway deadline instead of the next half-second poll");
+        s.Y=269;
+        var shortWalk=SeriaDoorMotion.Read(s,Convert.FromHexString("C2010D01026E00030000000000"),1000)!;
+        check(!shortWalk.Reached(s,1351) && shortWalk.Reached(s,1352),
+            "the repeated y269 doorway walk uses the same 165px/s scale as the observed street samples");
+        s.Y=235;
         check(SeriaDoorMotion.Read(s,Convert.FromHexString("8D017301056E00000000000000"),2000)==null,"native key-up cancels held doorway prediction");
         var up=(byte[])start.Clone();up[4]=8;
         check(SeriaDoorMotion.Read(s,up,1000)==null,"walking upwards cannot activate the bottom portal");
@@ -32,6 +39,10 @@ internal static class ServiceRepairCases
         check(!TownTransition.IsUnselectedDockExit(ordinary),"a nonzero destination is not mistaken for the dock placeholder");
         var shop=ExpertShop.Read(Convert.FromHexString("00010000000101000000F0003501FFFF"));
         check(shop is {Kind:0,Grade:1,Fee:1,X:240,Y:309},"captured disassembler open request retains its actual grade, fee and coordinates");
+        check((shop! with{Town=40,Area=1}).Notice(17).SequenceEqual(Convert.FromHexString("00110001000000012800000001000000F00035010100000000")),
+            "native N525 create-machine fixture includes raw rank and two four-byte scene identifiers");
+        check(shop.Enter(300).SequenceEqual(Convert.FromHexString("010001010000002C010000")),
+            "native ACK591 mode-zero fixture retains grade, fee and durability");
         check(ExpertShop.Read(new byte[16])==null && ExpertShop.Read(new byte[3])==null,"malformed shop requests reach rejection rather than a permanent modal wait");
         var blank=AltarRewardPlan.Draw(false,50,new HighestRandom(),(_,_)=>0);
         check(blank.Cards.Length==1 && blank.Cards[0].Item==0 && blank.Cards[0].Count>0,"all-blank altar draws retain a real gold reward so the native reward page can finish");
@@ -91,8 +102,18 @@ internal static class ServiceRepairCases
         void Sql(string sql){using var db=new MySqlConnection(MySqlNativeStorage.Connection(cfg));db.Open();using var cmd=new MySqlCommand(sql,db);cmd.ExecuteNonQuery();}
         Seed(root=>{root["tutorial_finished"]=true;root["gold"]=10000;root["cera"]=10000;root["expert_job"]=new JsonObject{["id"]=3,["level"]=1,["exp"]=0,["machine_level"]=1,["durability"]=300};});
         await Send(590,Convert.FromHexString("00010000000101000000F0003501FFFF"));
-        check(Ack(590) && s.ExpertShop is {Fee:1,Grade:1},"actual disassembler open dispatch replies and enters the shop state");
-        await Send(592,[]);check(s.ExpertShop==null && memory.Length==0,"native close exits the transient shop without an unsolicited ACK");
+        var opened=Frames();
+        check(Ack(590) && s.ExpertShop is {Fee:1,Grade:1} && opened.Any(f=>f.Class==0 && f.Op==525) &&
+            opened.FindIndex(f=>f.Op==525)<opened.FindIndex(f=>f.Class==1 && f.Op==590),
+            "actual open dispatch creates the machine before releasing the native modal wait");
+        await Send(591,BitConverter.GetBytes((ushort)role.Id));
+        check(Ack(591) && Frames().Single(f=>f.Op==591).Body.SequenceEqual(Convert.FromHexString("010001010000002C010000")),
+            "clicking one's live machine opens the native disassembly dialog with the committed durability");
+        await Send(591,BitConverter.GetBytes((ushort)(role.Id+1)));check(!Ack(591),"a different machine cannot quote an unsupported paid service");
+        await Send(592,[]);check(s.ExpertShop==null && Frames() is [{Class:0,Op:526}] &&
+            Frames()[0].Body.SequenceEqual(BitConverter.GetBytes((ushort)role.Id)),
+            "native close removes the machine object without an unsolicited command ACK");
+        await Send(591,BitConverter.GetBytes((ushort)role.Id));check(!Ack(591),"a closed machine cannot reopen a stale service dialog");
         await Send(590,[1]);check(!Ack(590) && s.ExpertShop==null,"bad disassembler request receives a failure ACK and leaves no modal service state");
         var location=(s.Town,s.Area,s.X,s.Y);await Send(36,Convert.FromHexString("FEFFFFFFFE00000000"));
         check(!Ack(36) && location==(s.Town,s.Area,s.X,s.Y) && s.Selected!=null,"dock placeholder rejection preserves the authenticated scene and connection");
