@@ -175,30 +175,13 @@ internal sealed partial class ModManager
         var (file,digest)=LockPvf();
         using var lease=file;
         var index=IndexFor(digest);
-        string[] words=text.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries);
-        string digits=text.TrimStart('#');
-        bool number=digits.Length>0&&digits.All(char.IsAsciiDigit);
-        int Score(CatalogItem x)
-        {
-            if(number)
-            {
-                string n=x.id.ToString();
-                if(n==digits)return 0;
-                if(n.StartsWith(digits,StringComparison.Ordinal))return 1;
-            }
-            string name=x.name;
-            if(Names.Equals(name,text))return 2;
-            if(name.StartsWith(text,StringComparison.OrdinalIgnoreCase))return 3;
-            foreach(string word in words)
-                if(!name.Contains(word,StringComparison.OrdinalIgnoreCase))return -1;
-            return 4;
-        }
+        var search=new GmCatalogTextSearch(text);
         // 邮件接口的物品号必须为正数，0 号金币由“随信金币”单独填写。
         var hits=new List<(CatalogItem Item,int Rank)>();
         foreach(var row in index.Items)
         {
             if(row.id<1 || category!="" && row.kind!=category)continue;
-            int rank=Score(row);
+            int rank=search.Rank(row.id,row.name);
             if(rank>=0)hits.Add((row,rank));
         }
         var page=hits.OrderBy(x=>x.Rank).ThenBy(x=>x.Item.name.Length).ThenBy(x=>x.Item.id)
