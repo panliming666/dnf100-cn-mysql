@@ -123,9 +123,20 @@ public sealed partial class GameServer
     // y=372. A client can stop on that rim without sending C36 at all.
     private static bool OnSeriaMat(int x,int y) => x is >=363 and <513 && y is >=327 and <=372;
 
-    private bool AtSeriaDoor(GameSession s) =>
+    private async Task CheckHeldSeriaDoorAsync(Stream stream,GameSession s)
+    {
+        if (s.SeriaMotion is not {} motion || !motion.Reached(s,Environment.TickCount64)) return;
+        // Reuse the normal tutorial, ownership, channel and story gates.
+        if (!AtSeriaDoor(s,withDoorPosition:false)) return;
+        s.X=motion.X; s.Y=327;
+        s.SeriaMotion=null;
+        await ExitSeriaDoorAsync(stream,s);
+        await SyncTownPresenceAsync(s,0,[]);
+    }
+
+    private bool AtSeriaDoor(GameSession s,bool withDoorPosition=true) =>
         s.Town==38 && s.Area==1 && s.Phase=="Town" && s.BackpackInitSent &&
-        OnSeriaMat(s.X,s.Y) && !s.ChannelEntryAreaPending &&
+        (!withDoorPosition || OnSeriaMat(s.X,s.Y)) && !s.ChannelEntryAreaPending &&
         s.PendingStoryWalk==null && CurrentPlayer(s) && CanUseTownResume(s,38) &&
         CharStore.IsTutorialFinished(s.Selected!);
 
@@ -146,6 +157,7 @@ public sealed partial class GameServer
         _log.Write($"DIAG seria-door from={s.X},{s.Y} target={exit.Town}/{exit.Area} xy={exit.X},{exit.Y}");
         s.Town=exit.Town; s.Area=exit.Area; s.X=exit.X; s.Y=exit.Y; s.Dir=exit.Dir;
         s.SeriaEntryTown=0;
+        s.SeriaMotion=null;
         s.SeriaDoorSentUntil=Environment.TickCount64+2000;
         RememberPublicTown(s);
         await SendTownAreaAsync(stream,s);

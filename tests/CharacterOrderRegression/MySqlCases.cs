@@ -121,5 +121,6 @@ internal static class MySqlCases
         await probe.WaitForExitAsync(new CancellationTokenSource(TimeSpan.FromSeconds(30)).Token);
         await Task.WhenAll(stdout, stderr);
         check(probe.ExitCode == 0, "preferred order survives an independent process restart and MySQL reload");
+        await ServiceRepairCases.MySql(cfg,store,log,output,check);
     }
 }

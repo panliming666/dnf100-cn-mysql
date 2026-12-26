@@ -80,6 +80,8 @@ public sealed partial class GameServer
 
 	private int[] UnregisterOnline(GameSession s)
 	{
+        s.SeriaMotion=null;s.ExpertShop=null;s.RenameReplay=null;
+        s.LoopViewed.Clear();s.LoopRolls.Clear();
         var removed=new List<int>();
         ClearGuildInvitations(s);
         if (_clocks03.TryGetValue(s,out var previousClock))
@@ -220,6 +222,8 @@ public sealed partial class GameServer
 						                        var pendingFrame=Wire.ReadClientFrameAsync(stream,ct);
                         while(!pendingFrame.IsCompleted){await Task.WhenAny(pendingFrame,Task.Delay(500,ct));ct.ThrowIfCancellationRequested();
                             if(!pendingFrame.IsCompleted) await CheckLoginWaitAsync(stream, session);
+                            if(!pendingFrame.IsCompleted) await CheckHeldSeriaDoorAsync(stream,session);
+                            if(!pendingFrame.IsCompleted) await PublishAltarResultAsync(stream,session,Environment.TickCount64);
                             if(!pendingFrame.IsCompleted)await MaybeAutomaticCardAsync(stream,session,DateTimeOffset.UtcNow);if(!pendingFrame.IsCompleted)await MaybePublishOculusAsync(session,DateTimeOffset.UtcNow);if(!pendingFrame.IsCompleted)await MaybePublishExileAsync(session,DateTimeOffset.UtcNow);}
                         byte[] incomingFrame=await pendingFrame;
                         (byte, ushort, ushort, byte[]) tuple;
@@ -240,11 +244,18 @@ public sealed partial class GameServer
                         if(op is 780 or 1409 or 1411 or 1412)session.EpicMachineSeq=tuple.Item3;
                         if (op == 33) session.TrialSequence = tuple.Item3;
                         if (op == 295) session.CharacterOrderSequence = tuple.Item3;
+                        if(op==17)
+                        {
+                            if(session.OperatingSequence>60000 && tuple.Item3<1000)session.OperatingEpoch++;
+                            session.OperatingSequence=tuple.Item3;
+                        }
 						_log.LogOp("C2S", "game", op, body.Length, "from=" + remote + " account=" + (session.Account ?? "-"));
 						await RefreshDailyFatigueAsync(stream,session);
                         TracePlayerInteraction(session, op, body);
                         await ReconcileTicketProjectionAsync(stream, session, op);
                         await DispatchAsync(stream, session, remote, op, body);
+                        await CheckHeldSeriaDoorAsync(stream,session);
+                        await PublishAltarResultAsync(stream,session,Environment.TickCount64);
                         await CheckLoginWaitAsync(stream, session);
                     await SyncTownPresenceAsync(session, op, body);
                     await CompleteInitialTownAppearanceAsync(stream, session, op, body);
@@ -2171,6 +2182,8 @@ public sealed partial class GameServer
         await RecoverStoryCardsAsync(stream,s);
         await DeliverCompassReturnsAsync(s);
         await DeliverStoryCardMailAsync(s);
+        await DeliverOperatingMailAsync(s);
+        await PublishPickupAnnouncementsAsync(stream,s);
         await FlushAradMailAsync(s);
         await DeliverDevilHelpersAsync(s);
         if(s.Selected is {} visitor && visitor.AccountId==s.Account)
@@ -3391,6 +3404,7 @@ public sealed partial class GameServer
             }
             if (!isAvatar64 && await BuySeasonServiceAsync(stream,s,num45,num44,body)) break;
             if (!isAvatar64 && await BuyGoldContractAsync(stream,s,num45,num44)) break;
+            if (!isAvatar64 && await BuyRenameAsync(stream,s,num45,num44,offer64)) break;
             if (!isAvatar64 && await BuyAppearanceAsync(stream,s,num45,num44,offer64)) break;
             if (offer64.Cera <= 0)
 			{
@@ -3874,6 +3888,8 @@ public sealed partial class GameServer
 		case 35:
         case 623:
             if ((op == 35 && body.Length != 7) || (op == 623 && body.Length != 13)) break;
+            if (op==623) s.SeriaMotion=SeriaDoorMotion.Read(s,body,Environment.TickCount64);
+            else if (body[4]!=2) s.SeriaMotion=null;
             // C35/C623 proves the client has started normal movement in the
             // entered scene. Its next C36 is a portal transition, not replay.
             if (s.ChannelEntryAreaPending && s.Phase == "Town")
@@ -3910,6 +3926,14 @@ public sealed partial class GameServer
             break;
 		case 36:
 		{
+            // The dock uses -2/-2 as a destination-selection placeholder.
+            // It is not a scene and must never replace the current town.
+            if (TownTransition.IsUnselectedDockExit(body))
+            {
+                await SendAsync(stream,s,1,36,[..Packets.Fail(20),..body[..5]],"dock-destination-required36");
+                break;
+            }
+            s.SeriaMotion=null;
             s.PendingStoryWalk=null;
 			if ((object)s.Selected == null)
 			{
@@ -6544,6 +6568,21 @@ public sealed partial class GameServer
         case 236: case 238: case 239: case 240: case 593: case 603:
             await HandleExpertJobAsync(stream, s, op, body);
 			break;
+        case 590:
+            await OpenExpertShopAsync(stream,s,body);
+            break;
+        case 135:
+            await RenameCharacterAsync(stream,s,body);
+            break;
+        case 501:
+            await ActivateRenameAsync(stream,s,body);
+            break;
+        case 592:
+            CloseExpertShop(s,body);
+            break;
+        case 591:
+            await SendAsync(stream,s,1,591,Packets.Fail(20),"expert-shop-target-rejected591");
+            break;
 		case 95:
 			await HandleMailboxExtractAsync(stream, s, body);
 			break;

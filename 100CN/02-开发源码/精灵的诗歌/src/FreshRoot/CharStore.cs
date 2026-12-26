@@ -60,6 +60,7 @@ public sealed partial class CharStore
         public Dictionary<string,Dictionary<byte,long>> PremiumExpirations {get;set;} = new();
         public Dictionary<string,string> AccountCargoItems {get;set;} = new();
         public Dictionary<string,int> AccountCera {get;set;} = new();
+        public Dictionary<string,long> OperatingLimits {get;set;} = new();
         public Dictionary<string,int> AccountCargoCapacity {get;set;} = new();
 
 		public Dictionary<string, string> AdventureGroups { get; set; } = new Dictionary<string, string>();
@@ -2662,7 +2663,8 @@ public sealed partial class CharStore
     // Only inspect the roster here. C5 must recheck inside the same lock as
     // insertion, since another creation may have claimed the name after C684.
     private bool FileCharacterNameTaken(string name) =>
-        _file.Characters.Any(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase));
+        _file.Characters.Any(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase)) ||
+        RenameNameReserved(name,DateTimeOffset.UtcNow.ToUnixTimeSeconds());
 
     internal bool IsCharacterNameAvailable(string name)
     {

@@ -10934,7 +10934,9 @@ public static partial class Packets
 			CharRow charRow = chars[i];
 			Wire.PutU16(list, (ushort)i);
 			PutStr32Gbk(list, charRow.Name);
-			PutZ(list, 2);
+            var rename=CharacterRenameRequest.State(charRow);
+            PutU8(list,rename.Source!=0?(byte)1:(byte)0);
+            PutU8(list,rename.Source==2682290?(byte)1:(byte)0);
 			PutU8(list, (byte)charRow.Job);
             PutU8(list, CharStore.GetGrowType(charRow));
 			PutU8(list, (byte)charRow.Level);

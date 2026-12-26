@@ -39,6 +39,13 @@ public sealed class GmApplication
     {
 		switch (operation)
 		{
+		case "operating-settings":
+            return _store.OperatingRules(true);
+        case "operating-settings-update":
+            return _store.SaveOperatingRules(payload.Deserialize<OperatingSettings>(OperatingSettings.Json)
+                ??throw new InvalidDataException("运营配置不完整。"));
+        case "operating-history":
+            return _store.OperatingHistory();
 		case "events-status":
             return _game.Activities.Read();
         case "events-update":

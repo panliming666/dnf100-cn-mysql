@@ -46,7 +46,7 @@ public sealed partial class CharStore {
    return receipts?.ContainsKey(key)==true?current:null;
   }
  }
- public CharRow GrantDungeonLoot(CharRow expected,string key,List<(long Item,long Count)> rewards,int gold=0,int goldCost=0){
+ public CharRow GrantDungeonLoot(CharRow expected,string key,List<(long Item,long Count)> rewards,int gold=0,int goldCost=0,uint pickupDungeon=0){
   var state=JsonNode.Parse(expected.StateJson)!.AsObject();var receipts=state["dungeon_reward_receipts"]?.DeepClone() as JsonObject??new JsonObject();if(receipts.ContainsKey(key))return ReplayedDungeonReceipt(expected,key);
   if(gold<0 || goldCost<0 || GetGold(expected)<goldCost || (long)GetGold(expected)+gold-goldCost>int.MaxValue)return null;
   var inv=GetInventory(expected);var special=GetTalismanItems(expected);
@@ -113,6 +113,12 @@ public sealed partial class CharStore {
      EquipmentMetadata.Rarity(rewards[0].Item)==0)
    TitleBook.Advance(expected,state,6542);
   receipts[key]=true;state["dungeon_reward_receipts"]=receipts;
+  if((key.StartsWith("pickup:",StringComparison.Ordinal) || pickupDungeon!=0) && rewards.Count==1)
+  {
+   var pickup=PlanPickupRules(expected,state.ToJsonString(),key,rewards[0].Item,rewards[0].Count,pickupDungeon);
+   if(pickup==null)return null;
+   state=JsonNode.Parse(pickup)!.AsObject();
+  }
   if(booked<0 || (booked!=0 && booked!=songs))return null;
   if(key.StartsWith("paid-card:",StringComparison.Ordinal) && goldCost==SettlementCardRound.PaidCost &&
       rewards.Count==1 && rewards[0].Count==1 && gold==0 && songs==0)

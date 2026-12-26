@@ -16,9 +16,10 @@ void Check(bool value, string name)
     if (!value) throw new InvalidOperationException("FAIL " + name);
     ++assertions; Console.WriteLine("PASS " + name);
 }
-var result = new Dictionary<string, object?> { ["scope"] = "protocol_and_placement_rules", ["mysql"] = "not_run", ["ui"] = "not_run" };
+var result = new Dictionary<string, object?> { ["scope"] = "character_order_town_services_and_operating_features", ["mysql"] = "not_run", ["ui"] = "not_run" };
 try
 {
+    ServiceRepairCases.Rules(Check);
     List<CharRow> Rows() => Enumerable.Range(0, 5).Select(i => new CharRow(10 + i, "synthetic", i, "role" + i, 19, 0,
         "{\"level\":19,\"job\":0,\"gold\":12345,\"equipment\":[]}")).ToList();
     var original = Rows(); var rows = Rows();
