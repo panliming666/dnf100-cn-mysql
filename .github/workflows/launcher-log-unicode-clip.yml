@@ -1,0 +1,36 @@
+name: Launcher log Unicode clip synthetic regression
+on:
+  push:
+    branches:
+      - 'feature/launcher-log-unicode-clip'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fetch only three pinned pure source and test files
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p '100CN/02-开发源码/100CN启动器'
+          curl --fail --silent --show-error --max-time 30 'https://raw.githubusercontent.com/panliming666/dof100/246b876142f4c2f593b4c1a72e39530d58e75418/100CN/02-%E5%BC%80%E5%8F%91%E6%BA%90%E7%A0%81/100CN%E5%90%AF%E5%8A%A8%E5%99%A8/LauncherLogDisplay.cs' -o '100CN/02-开发源码/100CN启动器/LauncherLogDisplay.cs'
+          git hash-object '100CN/02-开发源码/100CN启动器/LauncherLogDisplay.cs' | grep -Fx '045b66187781401d7698a80a53f870701f6b4bac'
+          mkdir -p 'tests/LauncherLogDisplayRegression'
+          curl --fail --silent --show-error --max-time 30 'https://raw.githubusercontent.com/panliming666/dof100/246b876142f4c2f593b4c1a72e39530d58e75418/tests/LauncherLogDisplayRegression/LauncherLogDisplayRegression.csproj' -o 'tests/LauncherLogDisplayRegression/LauncherLogDisplayRegression.csproj'
+          git hash-object 'tests/LauncherLogDisplayRegression/LauncherLogDisplayRegression.csproj' | grep -Fx '4e81831683cf3b2f487177a14420ac5851a38a0b'
+          mkdir -p 'tests/LauncherLogDisplayRegression'
+          curl --fail --silent --show-error --max-time 30 'https://raw.githubusercontent.com/panliming666/dof100/246b876142f4c2f593b4c1a72e39530d58e75418/tests/LauncherLogDisplayRegression/Program.cs' -o 'tests/LauncherLogDisplayRegression/Program.cs'
+          git hash-object 'tests/LauncherLogDisplayRegression/Program.cs' | grep -Fx '23959d4c65da723e7a5fa575bad28505ae34d22f'
+      - name: Run the production helper linked to synthetic assertions
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="$(dotnet --list-sdks | awk '$1 ~ /^10\./ {v=$1} END {print v}')"
+          test -n "$sdk"
+          printf '{"sdk":{"version":"%s","rollForward":"disable"}}\n' "$sdk" > global.json
+          dotnet --version
+          mkdir -p empty-feed
+          dotnet restore tests/LauncherLogDisplayRegression/LauncherLogDisplayRegression.csproj --source "$PWD/empty-feed" -p:NuGetAudit=false
+          dotnet run --project tests/LauncherLogDisplayRegression/LauncherLogDisplayRegression.csproj --no-restore -c Release
