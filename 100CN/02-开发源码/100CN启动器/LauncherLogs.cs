@@ -43,7 +43,7 @@ internal sealed partial class LauncherWindow
             foreach(string row in rows.TakeLast(300))
             {
                 var text=localIdentity.Replace(privateValues.Replace(row.TrimEnd('\r'),"$1***"),"***");
-                if(text.Length>1800){text=text[..1800]+"…";clipped=true;}
+                if(text.Length>1800){text=LauncherLogDisplay.Clip(text);clipped=true;}
                 output.Add(text);
             }
             return (output.ToArray(),clipped);
