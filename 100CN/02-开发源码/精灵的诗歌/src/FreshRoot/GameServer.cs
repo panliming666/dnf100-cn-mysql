@@ -239,6 +239,7 @@ public sealed partial class GameServer
                         if(session.EpicMachineOpens.Count>0)++session.EpicMachineFrame;
                         if(op is 780 or 1409 or 1411 or 1412)session.EpicMachineSeq=tuple.Item3;
                         if (op == 33) session.TrialSequence = tuple.Item3;
+                        if (op == 295) session.CharacterOrderSequence = tuple.Item3;
 						_log.LogOp("C2S", "game", op, body.Length, "from=" + remote + " account=" + (session.Account ?? "-"));
 						await RefreshDailyFatigueAsync(stream,session);
                         TracePlayerInteraction(session, op, body);
@@ -2921,6 +2922,9 @@ public sealed partial class GameServer
             break;
         case 8:
             await LoginListAsync(stream, s);
+            break;
+        case 295:
+            await HandleCharacterOrderAsync(stream, s, body);
             break;
         case 637:
             // 02FEC1B1 / 02FEE8F7 在选角时查询大区迁入的隐藏角色。02FEAB75

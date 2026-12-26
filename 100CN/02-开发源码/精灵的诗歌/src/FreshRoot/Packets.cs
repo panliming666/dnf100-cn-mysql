@@ -10975,7 +10975,8 @@ public static partial class Packets
 			PutZ(list, 4);
 			Wire.PutU32(list, 0u);
 			Wire.PutU16(list, 1);
-			PutU8(list, 0);
+			// Native N2 roster tail +65 restores the preferred top-row slot on every login.
+			PutU8(list, charRow.FavoriteSlot);
 			PutZ(list, 2);
 		}
 		PutU8(list, 1);

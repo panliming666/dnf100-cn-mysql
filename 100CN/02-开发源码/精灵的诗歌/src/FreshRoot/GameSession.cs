@@ -8,6 +8,8 @@ namespace FreshRoot;
 
 public sealed class GameSession
 {
+    internal ushort CharacterOrderSequence;
+    internal CharacterOrderReplay? CharacterOrderReplay;
     internal SoloPerks Perks = SoloPerks.Legacy;
     internal uint PcRoomBuff;
 	public uint SirocoChainQuest;
