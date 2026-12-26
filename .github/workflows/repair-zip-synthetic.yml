@@ -1,0 +1,24 @@
+name: Repair ZIP synthetic regression
+on:
+  push:
+    branches:
+      - 'feature/repair-zip-unique-entry-check'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fetch only the two exact text sources and regression script
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --max-time 30 'https://raw.githubusercontent.com/panliming666/dof100/dd8c28a2c6734f1d0071ee324392345f07f9432c/100CN/%E6%9E%84%E5%BB%BA%E6%94%AF%E6%8C%81/%E5%87%86%E5%A4%87%E5%86%85%E7%BD%AE.ps1' -o before.ps1
+          curl --fail --silent --show-error --max-time 30 "https://raw.githubusercontent.com/panliming666/dof100/${GITHUB_SHA}/100CN/%E6%9E%84%E5%BB%BA%E6%94%AF%E6%8C%81/%E5%87%86%E5%A4%87%E5%86%85%E7%BD%AE.ps1" -o after.ps1
+          curl --fail --silent --show-error --max-time 30 "https://raw.githubusercontent.com/panliming666/dof100/${GITHUB_SHA}/tests/RepairZipUniqueEntryRegression/Run.ps1" -o regression.ps1
+          git hash-object before.ps1 | grep -Fx '3f8193c3b2470626f33ae6ac855c28ac6ecc1f39'
+          command -v pwsh
+      - name: Compare original validators using synthetic text only
+        shell: pwsh
+        run: ./regression.ps1 -Before ./before.ps1 -After ./after.ps1

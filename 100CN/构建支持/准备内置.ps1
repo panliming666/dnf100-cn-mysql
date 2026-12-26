@@ -34,15 +34,14 @@ function Test-RepairZip([string]$Path){
     if(!(Test-Path -LiteralPath $Path -PathType Leaf)){return $false}
     $a=[IO.Compression.ZipFile]::OpenRead($Path)
     try{
-        $count=0
+        $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
         foreach($e in $a.Entries){
             if(!$e.Name){continue}
             $k=$e.FullName.Replace('\','/')
-            if(!$all.ContainsKey($k)){return $false}
+            if(!$all.ContainsKey($k) -or !$seen.Add($k)){return $false}
             if((Get-InputStreamHash $e.Open()) -ne (Get-InputStreamHash ([IO.File]::OpenRead($all[$k])))){return $false}
-            $count++
         }
-        return ($count -eq $all.Count)
+        return ($seen.Count -eq $all.Count)
     }finally{$a.Dispose()}
 }
 $target=Join-Path $dest $zip
